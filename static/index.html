@@ -1,0 +1,1258 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0e16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ProInvest" />
+  <title>ProInvest — Акции NASDAQ / S&P 500, Новости и События на графике</title>
+  <link rel="manifest" href="/manifest.json?v=1" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=1" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=1" />
+  <link rel="stylesheet" href="/static/styles.css?v=1" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body data-mtab="chart">
+  <div class="app-shell">
+    <!-- Top Market Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/static/icon-192.png?v=1" alt="ProInvest" class="brand-logo-img" />
+        <div class="brand-txt">
+          <h1>ProInvest</h1>
+          <span class="brand-sub" id="brand-co-name">NVIDIA Corporation</span>
+        </div>
+      </div>
+
+      <div class="price-strip">
+        <div class="ticker-box">
+          <span class="ticker-label" id="stock-ticker-label">NASDAQ • NVDA</span>
+          <div class="ticker-row">
+            <span id="stock-price" class="price-main">—</span>
+            <span id="stock-change" class="change-pill">—</span>
+            <span id="session-pill" class="meta-pill session-pill" title="Текущая биржевая сессия США">—</span>
+          </div>
+        </div>
+
+        <div class="ticker-box compact">
+          <span class="ticker-label">Капитализация</span>
+          <span id="mcap-val" class="metric-val">—</span>
+        </div>
+
+        <div class="ticker-box compact">
+          <span class="ticker-label">P/E (TTM / Fwd)</span>
+          <span id="pe-val" class="metric-val">—</span>
+        </div>
+
+        <div class="ticker-box compact w52-box">
+          <span class="ticker-label">Диапазон 52W</span>
+          <div class="w52-wrap">
+            <span id="w52-val" class="metric-val w52-text">—</span>
+            <div class="w52-track"><i id="w52-dot" style="left:50%"></i></div>
+          </div>
+        </div>
+
+        <div class="ticker-box compact">
+          <span class="ticker-label">Див. доходн.</span>
+          <span id="div-val" class="metric-val">—</span>
+        </div>
+
+        <div class="ticker-box compact">
+          <span class="ticker-label">Структура (MSB)</span>
+          <span id="structure-val" class="metric-val">—</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-pwa-install" class="btn-theme install-btn" title="Установить ProInvest как отдельное приложение">
+          <svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="install-btn-lbl">Установить</span>
+          <span class="install-btn-short">Уст.</span>
+        </button>
+        <button id="btn-alerts-open" class="btn-theme btn-alerts-top" title="Уведомления по цене, VIX и индикаторам" aria-label="Уведомления">
+          <svg class="ui-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="alerts-badge" class="alerts-badge hidden">0</span>
+        </button>
+        <button id="btn-theme-open" class="btn-theme" title="Цвета интерфейса и всех графиков" aria-label="Цвета">
+          <svg class="ui-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="0.8" fill="currentColor"/><circle cx="17.5" cy="10.5" r="0.8" fill="currentColor"/><circle cx="8.5" cy="7.5" r="0.8" fill="currentColor"/><circle cx="6.5" cy="12.5" r="0.8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+        </button>
+        <div class="conn-status" id="conn-status" title="Статус подключения и задержка источника">
+          <span class="dot"></span>
+          <span id="conn-text">— мс</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- PWA App Install Drawer -->
+    <div id="install-backdrop" class="theme-backdrop"></div>
+    <aside id="install-drawer" class="theme-drawer install-drawer" aria-label="Установить приложение">
+      <div class="drawer-sheet-pill"><span></span></div>
+      <div class="theme-drawer-head">
+        <div class="drawer-title-wrap">
+          <img src="/static/icon-192.png?v=1" alt="ProInvest" class="install-drawer-icon" />
+          <div>
+            <h2>Установить ProInvest</h2>
+            <div class="drawer-sub">Работает как нативное приложение без рамок браузера</div>
+          </div>
+        </div>
+        <button id="btn-install-close" class="btn-icon" title="Закрыть">✕</button>
+      </div>
+
+      <div class="theme-drawer-body">
+        <div id="install-native-box" class="install-native-box hidden">
+          <div class="install-native-txt">Ваш браузер поддерживает мгновенную установку в 1 клик:</div>
+          <button id="btn-install-native" class="btn-action primary install-cta-btn">Установить приложение сейчас</button>
+        </div>
+
+        <div class="install-platform-card" data-platform="android">
+          <div class="install-plat-head">
+            <span class="install-plat-ico">🤖</span>
+            <div>
+              <div class="install-plat-title">Android (Chrome / Яндекс / Edge)</div>
+              <div class="install-plat-sub">Иконка на экране + Push-уведомления</div>
+            </div>
+          </div>
+          <ol class="install-steps">
+            <li>Нажмите на меню браузера <strong>⋮</strong> (три точки в углу).</li>
+            <li>Выберите <strong>«Установить приложение»</strong> или <strong>«Добавить на главный экран»</strong>.</li>
+            <li>Подтвердите установку — иконка <strong>ProInvest</strong> появится среди приложений.</li>
+          </ol>
+        </div>
+
+        <div class="install-platform-card" data-platform="ios">
+          <div class="install-plat-head">
+            <span class="install-plat-ico">🍎</span>
+            <div>
+              <div class="install-plat-title">iPhone / iPad (Safari)</div>
+              <div class="install-plat-sub">Полноэкранный режим + Push на iOS 16.4+</div>
+            </div>
+          </div>
+          <ol class="install-steps">
+            <li>Откройте сайт в <strong>Safari</strong> и нажмите кнопку <strong>«Поделиться» (↑)</strong> внизу экрана.</li>
+            <li>Пролистайте вниз и нажмите <strong>«На экран „Домой“»</strong>.</li>
+            <li>Нажмите <strong>«Добавить»</strong> в правом верхнем углу.</li>
+          </ol>
+        </div>
+
+        <div class="install-platform-card" data-platform="desktop">
+          <div class="install-plat-head">
+            <span class="install-plat-ico">💻</span>
+            <div>
+              <div class="install-plat-title">ПК / Ноутбук (Chrome / Edge / Яндекс)</div>
+              <div class="install-plat-sub">Отдельное окно и ярлык на рабочем столе</div>
+            </div>
+          </div>
+          <ol class="install-steps">
+            <li>Нажмите на иконку установки <strong>⊕ / 📥</strong> справа в адресной строке браузера.</li>
+            <li>Или откройте меню <strong>⋮ → «Сохранить и поделиться» → «Установить страницу как приложение»</strong>.</li>
+            <li>Нажмите <strong>«Установить»</strong> — терминал откроется в отдельном окне.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="theme-drawer-foot">
+        <button id="btn-install-done" class="btn-action primary" style="width:100%">Понятно</button>
+      </div>
+    </aside>
+
+    <!-- Full Theme & Color Customizer Drawer (5 Presets + Per-Element Pickers) -->
+    <div id="theme-backdrop" class="theme-backdrop"></div>
+    <aside id="theme-drawer" class="theme-drawer" aria-label="Настройка цветов">
+      <div class="drawer-sheet-pill"><span></span></div>
+      <div class="theme-drawer-head">
+        <div class="drawer-title-wrap">
+          <span class="drawer-title-ico">🎨</span>
+          <div>
+            <h2>Цвета и тема</h2>
+            <div class="drawer-sub">Интерфейс, свечи, события и все графики</div>
+          </div>
+        </div>
+        <button id="btn-theme-close" class="btn-icon" title="Закрыть">✕</button>
+      </div>
+
+      <div class="theme-drawer-body">
+        <div class="theme-section">
+          <div class="theme-section-title">Быстрые темы</div>
+          <div class="preset-grid redesigned" id="theme-presets">
+            <button class="preset-card" data-preset="dark">
+              <span class="preset-swatch-row"><i style="background:#0c111b"></i><i style="background:#10b981"></i><i style="background:#ef4444"></i></span>
+              <span>Тёмная</span>
+            </button>
+            <button class="preset-card" data-preset="light">
+              <span class="preset-swatch-row"><i style="background:#ffffff;border:1px solid #cbd5e1"></i><i style="background:#16a34a"></i><i style="background:#dc2626"></i></span>
+              <span>Светлая (TV)</span>
+            </button>
+            <button class="preset-card" data-preset="graphite">
+              <span class="preset-swatch-row"><i style="background:#5a5d62"></i><i style="background:#f8fafc"></i><i style="background:#0f172a"></i></span>
+              <span>TV Графит</span>
+            </button>
+            <button class="preset-card" data-preset="amoled">
+              <span class="preset-swatch-row"><i style="background:#000000"></i><i style="background:#00e676"></i><i style="background:#ff3d57"></i></span>
+              <span>AMOLED</span>
+            </button>
+            <button class="preset-card" data-preset="navy">
+              <span class="preset-swatch-row"><i style="background:#081426"></i><i style="background:#14b8a6"></i><i style="background:#f43f5e"></i></span>
+              <span>Синяя ночь</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="theme-section">
+          <div class="theme-section-title">Интерфейс программы</div>
+          <label class="color-row"><span>Фон программы</span><input type="color" data-ckey="appBg" /></label>
+          <label class="color-row"><span>Фон панелей / карточек</span><input type="color" data-ckey="panelBg" /></label>
+          <label class="color-row"><span>Рамки и границы</span><input type="color" data-ckey="border" /></label>
+          <label class="color-row"><span>Основной текст</span><input type="color" data-ckey="text" /></label>
+          <label class="color-row"><span>Акцент кнопок</span><input type="color" data-ckey="accent" /></label>
+        </div>
+
+        <div class="theme-section">
+          <div class="theme-section-title">График акции (свечи и зоны)</div>
+          <label class="color-row"><span>Фон графика акции</span><input type="color" data-ckey="btcBg" /></label>
+          <label class="color-row"><span>Сетка графика</span><input type="color" data-ckey="grid" /></label>
+          <label class="color-row"><span>Подписи осей</span><input type="color" data-ckey="axisText" /></label>
+          <label class="color-row"><span>Свечи вверх (бычьи)</span><input type="color" data-ckey="candleUp" /></label>
+          <label class="color-row"><span>Свечи вниз (медвежьи)</span><input type="color" data-ckey="candleDown" /></label>
+          <label class="color-row"><span>Зоны поддержки / MSB ↑</span><input type="color" data-ckey="bull" /></label>
+          <label class="color-row"><span>Зоны сопротивления / MSB ↓</span><input type="color" data-ckey="bear" /></label>
+        </div>
+
+        <div class="theme-section">
+          <div class="theme-section-title">Цвета индикаторов и событий</div>
+
+          <details class="ind-color-acc" data-ind-acc="rinsignal">
+            <summary>
+              <span class="ind-acc-title">★ RinSignal Pro</span>
+              <button type="button" class="ind-acc-reset" data-reset-acc="rinsignal" title="Сбросить цвета RinSignal Pro">↺</button>
+            </summary>
+            <div class="ind-acc-body">
+              <label class="color-row"><span>Фон панели RinSignal Pro</span><input type="color" data-ckey="rinsigBg" /></label>
+              <label class="color-row"><span>Линия осциллятора</span><input type="color" data-ckey="rinsigLine" /></label>
+              <label class="color-row"><span>Линия уровня 70</span><input type="color" data-ckey="rinsigLine70" /></label>
+              <label class="color-row"><span>Линия уровня 30</span><input type="color" data-ckey="rinsigLine30" /></label>
+              <label class="color-row"><span>Заливка перекупленности (&gt;70)</span><input type="color" data-ckey="rinsigFillHigh" /></label>
+              <label class="color-row"><span>Заливка перепроданности (&lt;30)</span><input type="color" data-ckey="rinsigFillLow" /></label>
+              <label class="color-row"><span>Сигналы LONG</span><input type="color" data-ckey="rinsigLong" /></label>
+              <label class="color-row"><span>Сигналы SHORT</span><input type="color" data-ckey="rinsigShort" /></label>
+            </div>
+          </details>
+
+          <details class="ind-color-acc" data-ind-acc="osc">
+            <summary>
+              <span class="ind-acc-title">RSI (14) &amp; CCI (20)</span>
+              <button type="button" class="ind-acc-reset" data-reset-acc="osc" title="Сбросить цвета RSI / CCI">↺</button>
+            </summary>
+            <div class="ind-acc-body">
+              <label class="color-row"><span>Фон панели RSI / CCI</span><input type="color" data-ckey="oscBg" /></label>
+              <label class="color-row"><span>Линия RSI (14)</span><input type="color" data-ckey="rsiColor" /></label>
+              <label class="color-row"><span>Пунктир RSI 70</span><input type="color" data-ckey="rsiLine70" /></label>
+              <label class="color-row"><span>Пунктир RSI 30</span><input type="color" data-ckey="rsiLine30" /></label>
+              <label class="color-row"><span>Бычья дивергенция RSI</span><input type="color" data-ckey="rsiDivBull" /></label>
+              <label class="color-row"><span>Медвежья дивергенция RSI</span><input type="color" data-ckey="rsiDivBear" /></label>
+              <label class="color-row"><span>Линия CCI (20)</span><input type="color" data-ckey="cciColor" /></label>
+              <label class="color-row"><span>Пунктир CCI +100</span><input type="color" data-ckey="cciLine100" /></label>
+              <label class="color-row"><span>Пунктир CCI -100</span><input type="color" data-ckey="cciLineM100" /></label>
+            </div>
+          </details>
+
+          <details class="ind-color-acc" data-ind-acc="overlays">
+            <summary>
+              <span class="ind-acc-title">Трендовые (Ribbon, EMA, BB, VWAP, ST)</span>
+              <button type="button" class="ind-acc-reset" data-reset-acc="overlays" title="Сбросить цвета трендовых">↺</button>
+            </summary>
+            <div class="ind-acc-body">
+              <label class="color-row"><span>Trend Ribbon — бычье облако</span><input type="color" data-ckey="ribbonBull" /></label>
+              <label class="color-row"><span>Trend Ribbon — медвежье облако</span><input type="color" data-ckey="ribbonBear" /></label>
+              <label class="color-row"><span>Линия EMA 20</span><input type="color" data-ckey="ema20Color" /></label>
+              <label class="color-row"><span>Линия EMA 50</span><input type="color" data-ckey="ema50Color" /></label>
+              <label class="color-row"><span>Линия EMA 200</span><input type="color" data-ckey="ema200Color" /></label>
+              <label class="color-row"><span>Bollinger Bands (верх / низ)</span><input type="color" data-ckey="bbOuterColor" /></label>
+              <label class="color-row"><span>Bollinger средняя (пунктир)</span><input type="color" data-ckey="bbMidColor" /></label>
+              <label class="color-row"><span>Линия VWAP (Rolling)</span><input type="color" data-ckey="vwapColor" /></label>
+              <label class="color-row"><span>SuperTrend — рост</span><input type="color" data-ckey="stUpColor" /></label>
+              <label class="color-row"><span>SuperTrend — падение</span><input type="color" data-ckey="stDownColor" /></label>
+            </div>
+          </details>
+
+          <details class="ind-color-acc" data-ind-acc="macd">
+            <summary>
+              <span class="ind-acc-title">MACD (12, 26, 9)</span>
+              <button type="button" class="ind-acc-reset" data-reset-acc="macd" title="Сбросить цвета MACD">↺</button>
+            </summary>
+            <div class="ind-acc-body">
+              <label class="color-row"><span>Фон панели MACD</span><input type="color" data-ckey="macdBg" /></label>
+              <label class="color-row"><span>Линия MACD</span><input type="color" data-ckey="macdLineColor" /></label>
+              <label class="color-row"><span>Сигнальная линия</span><input type="color" data-ckey="macdSigColor" /></label>
+              <label class="color-row"><span>Гистограмма плюс</span><input type="color" data-ckey="macdHistUp" /></label>
+              <label class="color-row"><span>Гистограмма минус</span><input type="color" data-ckey="macdHistDown" /></label>
+            </div>
+          </details>
+
+          <details class="ind-color-acc" data-ind-acc="stoch">
+            <summary>
+              <span class="ind-acc-title">Stochastic RSI (14)</span>
+              <button type="button" class="ind-acc-reset" data-reset-acc="stoch" title="Сбросить цвета Stochastic RSI">↺</button>
+            </summary>
+            <div class="ind-acc-body">
+              <label class="color-row"><span>Фон панели Stoch RSI</span><input type="color" data-ckey="stochBg" /></label>
+              <label class="color-row"><span>Линия %K</span><input type="color" data-ckey="stochKColor" /></label>
+              <label class="color-row"><span>Линия %D</span><input type="color" data-ckey="stochDColor" /></label>
+              <label class="color-row"><span>Пунктир уровня 80</span><input type="color" data-ckey="stochLine80" /></label>
+              <label class="color-row"><span>Пунктир уровня 20</span><input type="color" data-ckey="stochLine20" /></label>
+            </div>
+          </details>
+
+          <details class="ind-color-acc" data-ind-acc="squeeze">
+            <summary>
+              <span class="ind-acc-title">Squeeze Momentum</span>
+              <button type="button" class="ind-acc-reset" data-reset-acc="squeeze" title="Сбросить цвета Squeeze">↺</button>
+            </summary>
+            <div class="ind-acc-body">
+              <label class="color-row"><span>Фон панели Squeeze</span><input type="color" data-ckey="squeezeBg" /></label>
+              <label class="color-row"><span>Импульс вверх</span><input type="color" data-ckey="sqzUpColor" /></label>
+              <label class="color-row"><span>Импульс вниз</span><input type="color" data-ckey="sqzDownColor" /></label>
+              <label class="color-row"><span>Точки сжатия (ON)</span><input type="color" data-ckey="sqzOnColor" /></label>
+              <label class="color-row"><span>Точки выхода (OFF)</span><input type="color" data-ckey="sqzOffColor" /></label>
+            </div>
+          </details>
+
+          <details class="ind-color-acc" data-ind-acc="layers">
+            <summary>
+              <span class="ind-acc-title">Слои графика (POC, S/R, MSB, События)</span>
+              <button type="button" class="ind-acc-reset" data-reset-acc="layers" title="Сбросить цвета слоёв">↺</button>
+            </summary>
+            <div class="ind-acc-body">
+              <label class="color-row"><span>Уровень POC</span><input type="color" data-ckey="pocColor" /></label>
+              <label class="color-row"><span>Пометки позитивных новостей</span><input type="color" data-ckey="evPosColor" /></label>
+              <label class="color-row"><span>Пометки негативных новостей</span><input type="color" data-ckey="evNegColor" /></label>
+              <label class="color-row"><span>Пометки макро / ФРС / CPI</span><input type="color" data-ckey="evMacroColor" /></label>
+              <label class="color-row"><span>Пометки будущих событий</span><input type="color" data-ckey="evFutureColor" /></label>
+            </div>
+          </details>
+        </div>
+
+        <div class="theme-section">
+          <div class="theme-section-title">Инвестиционные подграфики (RS, VIX, Объём)</div>
+          <label class="color-row"><span>Фон графика RS vs Индекс</span><input type="color" data-ckey="oiBg" /></label>
+          <label class="color-row"><span>Линия выбранной акции</span><input type="color" data-ckey="oiPriceColor" /></label>
+          <label class="color-row"><span>Линия индекса (S&amp;P / NDX)</span><input type="color" data-ckey="oiAreaColor" /></label>
+          <label class="color-row"><span>Фон графика VIX / Fear &amp; Greed</span><input type="color" data-ckey="liqBg" /></label>
+          <label class="color-row"><span>Фон графика объёма и сентимента</span><input type="color" data-ckey="frBg" /></label>
+        </div>
+      </div>
+
+      <div class="theme-drawer-foot">
+        <button id="btn-theme-reset" class="btn-action danger">↺ Сбросить цвета</button>
+        <button id="btn-theme-done" class="btn-action primary">Готово</button>
+      </div>
+    </aside>
+
+    <!-- Multi-Chart Stock Price & Indicator Alerts Drawer -->
+    <div id="alerts-backdrop" class="theme-backdrop"></div>
+    <aside id="alerts-drawer" class="theme-drawer alerts-drawer" aria-label="Уведомления по графикам">
+      <div class="drawer-sheet-pill"><span></span></div>
+      <div class="theme-drawer-head">
+        <div class="drawer-title-wrap">
+          <span class="drawer-title-ico">🔔</span>
+          <div>
+            <h2>Уведомления</h2>
+            <div class="drawer-sub">До 100 меток • Пуш на телефон</div>
+          </div>
+        </div>
+        <button id="btn-alerts-close" class="btn-icon" title="Закрыть">✕</button>
+      </div>
+
+      <div class="theme-drawer-body alerts-body">
+        <div class="push-status-card" id="push-status-card">
+          <div class="push-status-top">
+            <span id="push-status-text" class="push-status-text">🔕 Пуш на телефон не подключён</span>
+            <label class="push-sound-toggle" title="Звуковой сигнал в приложении">
+              <input type="checkbox" id="alert-sound-toggle" checked />
+              <span>🔊 Звук</span>
+            </label>
+          </div>
+          <div class="push-status-actions">
+            <button type="button" id="btn-push-enable" class="btn-action primary sm">Включить пуш на телефон</button>
+            <button type="button" id="btn-push-test" class="btn-action sm hidden">Тест пуша</button>
+          </div>
+          <div id="push-ios-hint" class="push-ios-hint hidden">
+            На iPhone добавьте ProInvest на экран «Домой» (Поделиться → На экран «Домой»), чтобы получать фоновые пуш-уведомления.
+          </div>
+        </div>
+
+        <form id="alert-form" class="alert-form">
+          <div class="theme-section-title">Добавить уведомление</div>
+          <div class="alert-form-row two-col">
+            <label class="alert-field">
+              <span>График</span>
+              <select id="alert-chart">
+                <option value="rinsignal">★ RinSignal Pro (Точки входа)</option>
+                <option value="price" selected>Цена акции</option>
+                <option value="rsi">RSI (14)</option>
+                <option value="cci">CCI (20)</option>
+                <option value="vix">Индекс страха VIX</option>
+              </select>
+            </label>
+            <label class="alert-field" id="alert-tf-field">
+              <span>Таймфрейм</span>
+              <select id="alert-tf">
+                <option value="1m">1m</option>
+                <option value="5m">5m</option>
+                <option value="15m">15m</option>
+                <option value="30m">30m</option>
+                <option value="1h">1h</option>
+                <option value="4h">4h</option>
+                <option value="1d" selected>1d</option>
+                <option value="1w">1w</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="alert-form-row two-col" id="alert-cond-target-row">
+            <label class="alert-field">
+              <span id="alert-cond-label">Условие</span>
+              <select id="alert-condition">
+                <option value="cross">Пересечение (↕)</option>
+                <option value="above">Выше или равно (≥)</option>
+                <option value="below">Ниже или равно (≤)</option>
+              </select>
+            </label>
+            <label class="alert-field" id="alert-target-field">
+              <span>Отметка <small id="alert-live-hint" class="alert-live-hint"></small></span>
+              <div class="alert-target-wrap">
+                <input type="number" id="alert-target" step="any" placeholder="Например 135.00" required />
+                <button type="button" id="btn-alert-fill-cur" class="btn-fill-cur" title="Подставить текущее значение">Тек.</button>
+              </div>
+            </label>
+          </div>
+
+          <div id="alert-rinsig-hint" class="alert-rinsig-hint hidden">
+            ✓ Пуш придёт на телефон сразу по <strong>закрытию бара</strong> (без перерисовки). Работает на любых таймфреймах (15m, 1h, 1d).
+          </div>
+
+          <div class="alert-quick-chips" id="alert-quick-chips"></div>
+
+          <div class="alert-form-row">
+            <label class="alert-field">
+              <span>Заметка (необязательно)</span>
+              <input type="text" id="alert-note" maxlength="60" placeholder="Например: Вход под отчёт / Тейк-профит" />
+            </label>
+          </div>
+
+          <div class="alert-form-foot">
+            <label class="alert-repeat-chk">
+              <input type="checkbox" id="alert-repeat" />
+              <span id="alert-repeat-label">Повторять (раз в 60 сек)</span>
+            </label>
+            <button type="submit" id="btn-alert-submit" class="btn-action primary">+ Добавить уведомление</button>
+          </div>
+        </form>
+
+        <div class="alerts-list-section">
+          <div class="alerts-list-head">
+            <span class="theme-section-title" id="alerts-list-counter">Мои уведомления (0)</span>
+            <div class="alerts-bulk-btns">
+              <button type="button" id="btn-alerts-clear-done" class="btn-link-sm">Очистить сраб.</button>
+              <button type="button" id="btn-alerts-clear-all" class="btn-link-sm danger">Удалить все</button>
+            </div>
+          </div>
+
+          <div class="btn-group tiny alerts-filter-bar" id="alerts-filter-group">
+            <button type="button" class="btn-seg active" data-afilt="all">Все</button>
+            <button type="button" class="btn-seg" data-afilt="price">Цена / VIX</button>
+            <button type="button" class="btn-seg" data-afilt="osc">Сигналы/RSI</button>
+          </div>
+
+          <div id="alerts-list" class="alerts-list">
+            <div class="empty-msg">Уведомлений пока нет — добавьте первую отметку выше.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="theme-drawer-foot">
+        <span class="alerts-limit-note">До 100 уведомлений на все акции</span>
+        <button id="btn-alerts-done" class="btn-action primary">Готово</button>
+      </div>
+    </aside>
+
+    <!-- TradingView-Style Indicators & Chart Events Catalog Drawer -->
+    <div id="indicators-backdrop" class="theme-backdrop"></div>
+    <aside id="indicators-drawer" class="theme-drawer indicators-drawer" aria-label="Индикаторы">
+      <div class="drawer-sheet-pill"><span></span></div>
+      <div class="theme-drawer-head">
+        <div class="drawer-title-wrap">
+          <span class="drawer-title-ico fx-ico">fx</span>
+          <div>
+            <h2>Индикаторы и слои</h2>
+            <div class="drawer-sub">Добавляйте и настраивайте как в TradingView</div>
+          </div>
+        </div>
+        <button id="btn-indicators-close" class="btn-icon" title="Закрыть">✕</button>
+      </div>
+
+      <div class="theme-drawer-body indicators-body">
+        <div class="ind-search-wrap">
+          <input type="text" id="ind-search" class="ind-search" placeholder="🔍 Поиск: Новости, События, RSI, MACD, EMA, Squeeze..." />
+        </div>
+
+        <div class="ind-quick-sets" id="ind-quick-sets">
+          <button type="button" class="alert-chip" data-indset="empty">Пустой график</button>
+          <button type="button" class="alert-chip" data-indset="invest">Инвест + Новости</button>
+          <button type="button" class="alert-chip" data-indset="signal">★ RinSignal Pro</button>
+          <button type="button" class="alert-chip" data-indset="tv">RSI + Squeeze</button>
+          <button type="button" class="alert-chip" data-indset="trend">Ribbon + EMA</button>
+        </div>
+
+        <div class="theme-section">
+          <div class="theme-section-title">Новости, События и Структура цены</div>
+          <div class="ind-catalog-list" id="ind-smc-list">
+            <label class="ind-row" data-ind-name="новости пометки график лента">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#38bdf8"></span>
+                <div>
+                  <div class="ind-name">Пометки новостей на графике</div>
+                  <div class="ind-desc">Интерактивные маркеры новостей по акции и макро</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-layer-ind="newsMarkers" checked />
+            </label>
+            <label class="ind-row" data-ind-name="будущие события календарь отчет фрс cpi дивиденды">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#f59e0b"></span>
+                <div>
+                  <div class="ind-name">Будущие события (справа от цены)</div>
+                  <div class="ind-desc">Earnings, Ex-Dividend, заседания ФРС, CPI, NFP</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-layer-ind="futureEvents" checked />
+            </label>
+            <label class="ind-row" data-ind-name="отчеты eps дивиденды сплиты рейтинги">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#a855f7"></span>
+                <div>
+                  <div class="ind-name">Отчёты EPS, дивиденды и рейтинги</div>
+                  <div class="ind-desc">Исторические квартальные отчёты и пересмотры целей</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-layer-ind="corpEvents" checked />
+            </label>
+            <label class="ind-row" data-ind-name="зоны поддержки сопротивления sr order block">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#10b981"></span>
+                <div>
+                  <div class="ind-name">Зоны поддержки / сопротивления (S/R)</div>
+                  <div class="ind-desc">Ключевые зоны спроса и предложения (%)</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-layer-ind="zones" checked />
+            </label>
+            <label class="ind-row" data-ind-name="компактные зоны sr компактно">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#34d399"></span>
+                <div>
+                  <div class="ind-name">Компактные зоны S/R</div>
+                  <div class="ind-desc">Уменьшенные плашки зон — больше места для свечей</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-layer-ind="compactZones" />
+            </label>
+            <label class="ind-row" data-ind-name="poc объем максимальный">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#f59e0b"></span>
+                <div>
+                  <div class="ind-name">POC (Уровень макс. объёма)</div>
+                  <div class="ind-desc">Ключевая точка контроля объёма</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-layer-ind="poc" checked />
+            </label>
+            <label class="ind-row" data-ind-name="msb структура слом">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#ef4444"></span>
+                <div>
+                  <div class="ind-name">MSB (Слом структуры)</div>
+                  <div class="ind-desc">Линии смены рыночной структуры</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-layer-ind="msb" checked />
+            </label>
+          </div>
+        </div>
+
+        <div class="theme-section">
+          <div class="theme-section-title">На графике цены (Overlay)</div>
+          <div class="ind-catalog-list" id="ind-overlay-list">
+            <label class="ind-row" data-ind-name="ema 20 скользящая средняя">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#38bdf8"></span>
+                <div>
+                  <div class="ind-name">EMA 20</div>
+                  <div class="ind-desc">Быстрая экспоненциальная скользящая</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="ema20" />
+            </label>
+            <label class="ind-row" data-ind-name="ema 50 скользящая средняя">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#f59e0b"></span>
+                <div>
+                  <div class="ind-name">EMA 50</div>
+                  <div class="ind-desc">Среднесрочный тренд</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="ema50" />
+            </label>
+            <label class="ind-row" data-ind-name="ema 200 глобальный тренд">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#a855f7"></span>
+                <div>
+                  <div class="ind-name">EMA 200</div>
+                  <div class="ind-desc">Глобальная линия быков / медведей</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="ema200" />
+            </label>
+            <label class="ind-row" data-ind-name="bollinger bands боллинджер bb">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#0ea5e9"></span>
+                <div>
+                  <div class="ind-name">Bollinger Bands (20, 2)</div>
+                  <div class="ind-desc">Канал волатильности и сжатия</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="bb" />
+            </label>
+            <label class="ind-row" data-ind-name="vwap объемная цена">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#ec4899"></span>
+                <div>
+                  <div class="ind-name">VWAP (Rolling)</div>
+                  <div class="ind-desc">Средневзвешенная по объёму цена</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="vwap" />
+            </label>
+            <label class="ind-row" data-ind-name="trend ribbon лента тренда бирюзовая розовая ema">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:linear-gradient(135deg,#22d3ee,#ec4899)"></span>
+                <div>
+                  <div class="ind-name">Trend Ribbon (Лента тренда)</div>
+                  <div class="ind-desc">Бирюзовая / розовая EMA-лента направления тренда</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="ribbon" />
+            </label>
+            <label class="ind-row" data-ind-name="supertrend супертренд">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#10b981"></span>
+                <div>
+                  <div class="ind-name">SuperTrend (10, 3)</div>
+                  <div class="ind-desc">Динамический трендовый стоп-разворот</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="supertrend" />
+            </label>
+          </div>
+        </div>
+
+        <div class="theme-section">
+          <div class="theme-section-title">Отдельные панели (Подграфики)</div>
+          <div class="ind-catalog-list" id="ind-pane-list">
+            <label class="ind-row ind-row-featured" data-ind-name="rinsignal pro умные дивергенции лонг шорт rsi macd сигналы">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:linear-gradient(135deg,#22c55e,#a855f7,#ef4444)"></span>
+                <div>
+                  <div class="ind-name">★ RinSignal Pro (Лонг / Шорт)</div>
+                  <div class="ind-desc">Только сильные дивергенции RSI+MACD + точки входа</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="rinsignal" />
+            </label>
+            <label class="ind-row" data-ind-name="rsi 14 divergence дивергенции">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#c084fc"></span>
+                <div>
+                  <div class="ind-name">RSI (14) + Дивергенции</div>
+                  <div class="ind-desc">Автопоиск Bull / Bear / H Bull / H Bear</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="rsi" checked />
+            </label>
+            <label class="ind-row" data-ind-name="cci 20 индекс товарного канала">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#38bdf8"></span>
+                <div>
+                  <div class="ind-name">CCI (20)</div>
+                  <div class="ind-desc">Перекупленность / перепроданность (±100)</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="cci" checked />
+            </label>
+            <label class="ind-row" data-ind-name="macd 12 26 9 гистограмма">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#3b82f6"></span>
+                <div>
+                  <div class="ind-name">MACD (12, 26, 9)</div>
+                  <div class="ind-desc">Импульс тренда: гистограмма + сигнал</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="macd" />
+            </label>
+            <label class="ind-row" data-ind-name="stochastic stoch rsi стохастик">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#f97316"></span>
+                <div>
+                  <div class="ind-name">Stochastic RSI (14)</div>
+                  <div class="ind-desc">Быстрые точки разворота %K / %D</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="stoch" />
+            </label>
+            <label class="ind-row" data-ind-name="squeeze momentum deluxe импульс сжатие">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#22c55e"></span>
+                <div>
+                  <div class="ind-name">Squeeze Momentum</div>
+                  <div class="ind-desc">Сжатие волатильности + волна импульса</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="squeeze" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="theme-drawer-foot">
+        <button id="btn-ind-clear-all" class="btn-action danger">Скрыть все</button>
+        <button id="btn-indicators-done" class="btn-action primary">Готово</button>
+      </div>
+    </aside>
+
+    <!-- NASDAQ / S&P 500 Stock & Index Selector Drawer -->
+    <div id="coin-backdrop" class="theme-backdrop"></div>
+    <aside id="coin-drawer" class="theme-drawer coin-drawer" aria-label="Выбор акции или индекса">
+      <div class="drawer-sheet-pill"><span></span></div>
+      <div class="theme-drawer-head">
+        <div class="drawer-title-wrap">
+          <span class="drawer-title-ico">📈</span>
+          <div>
+            <h2 id="coin-drawer-title">NASDAQ-100 и индексы</h2>
+            <div class="drawer-sub" id="coin-catalog-sub">Акции NASDAQ-100, S&amp;P 500 и глобальный поиск</div>
+          </div>
+        </div>
+        <button id="btn-coin-close" class="btn-icon" title="Закрыть">✕</button>
+      </div>
+
+      <div class="coin-drawer-controls">
+        <div class="btn-group coin-ex-bar" id="coin-ex-group" title="Выбрать рынок">
+          <button type="button" class="btn-seg active" data-cmkt="nasdaq">NASDAQ-100</button>
+          <button type="button" class="btn-seg" data-cmkt="sp500">S&amp;P 500</button>
+        </div>
+
+        <div class="coin-search-row">
+          <div class="ind-search-wrap" style="margin-bottom:0;flex:1">
+            <span>🔍</span>
+            <input type="text" id="coin-search" placeholder="Поиск тикера или компании: NVDA, AAPL, MSFT, JPM, ^GSPC..." autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="btn-group tiny coin-tabs-bar" id="coin-tab-group">
+          <button type="button" class="btn-seg active" data-ctab="top">Лидеры</button>
+          <button type="button" class="btn-seg" data-ctab="fav">★ Избранное</button>
+          <button type="button" class="btn-seg" data-ctab="gainers">Рост ↑</button>
+          <button type="button" class="btn-seg" data-ctab="losers">Снижение ↓</button>
+        </div>
+
+        <div class="coin-list-cols">
+          <span>Тикер / Капитализация</span>
+          <span>Цена / Изменение %</span>
+        </div>
+      </div>
+
+      <div class="theme-drawer-body coin-list-body" id="coin-list">
+        <div class="empty-msg">Загрузка списка акций...</div>
+      </div>
+    </aside>
+
+    <!-- Main Dashboard Grid -->
+    <main class="main-grid">
+      <!-- Column 1: Unified Toolbar + Main Chart + Sub-Panes -->
+      <section class="primary-column">
+        <div class="toolbar unified card" data-mobile-tab="chart">
+          <div class="toolbar-group">
+            <!-- Market Switcher (NASDAQ / S&P 500) -->
+            <div class="btn-group tiny exchange-switch" id="market-switch-group" title="Переключить рынок (NASDAQ / S&P 500)">
+              <button type="button" class="btn-seg active" data-mkt="nasdaq">NASDAQ</button>
+              <button type="button" class="btn-seg" data-mkt="sp500">S&amp;P 500</button>
+            </div>
+
+            <!-- Stock / Index Selector Button -->
+            <button type="button" class="dd-trigger btn-coin-select" id="btn-coin-open" title="Выбрать акцию или индекс (поиск по тикеру и названию)">
+              <span class="coin-badge-dot">●</span>
+              <span id="coin-current-label">NVDA</span>
+              <span class="dd-caret">▾</span>
+            </button>
+
+            <!-- Timeframe Dropdown (1m -> 1w) -->
+            <div class="dd-wrap" id="dd-tf">
+              <button class="dd-trigger" id="btn-tf-trigger" title="Выбрать таймфрейм">
+                <svg class="ui-ico dd-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                <span id="tf-current-label">1d</span>
+                <span class="dd-caret">▾</span>
+              </button>
+              <div class="dd-menu tf-grid-menu hidden" id="tf-group">
+                <button class="dd-item" data-tf="1m">1m</button>
+                <button class="dd-item" data-tf="5m">5m</button>
+                <button class="dd-item" data-tf="15m">15m</button>
+                <button class="dd-item" data-tf="30m">30m</button>
+                <button class="dd-item" data-tf="1h">1h</button>
+                <button class="dd-item" data-tf="4h">4h</button>
+                <button class="dd-item active" data-tf="1d">1d</button>
+                <button class="dd-item" data-tf="1w">1w</button>
+              </div>
+            </div>
+
+            <!-- Drawing Tool Dropdown (9 TradingView Tools) -->
+            <div class="dd-wrap" id="dd-draw">
+              <button class="dd-trigger btn-draw-pencil" id="btn-draw-trigger" title="Инструменты рисования (Тренд, Кисть, Позиции, Прямоугольник, Диапазоны)">
+                <span id="draw-tool-label" class="draw-tool-ico-wrap">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                </span>
+                <span class="dd-caret">▾</span>
+              </button>
+              <div class="dd-menu draw-list-menu hidden" id="draw-tool-group">
+                <button class="dd-item active" data-tool="cursor"><span>↖ Курсор</span><kbd>Esc</kbd></button>
+                <button class="dd-item" data-tool="trend"><span>╱ Линия тренда</span><kbd>T</kbd></button>
+                <button class="dd-item" data-tool="ray"><span>↗ Луч</span><kbd>R</kbd></button>
+                <button class="dd-item" data-tool="hline"><span>― Уровень</span><kbd>H</kbd></button>
+                <div class="dd-sep"></div>
+                <button class="dd-item" data-tool="brush"><span>✎ Кисть</span><kbd>B</kbd></button>
+                <button class="dd-item" data-tool="rect"><span>▭ Прямоугольник</span><kbd>Alt+Shift+R</kbd></button>
+                <div class="dd-sep"></div>
+                <button class="dd-item" data-tool="long"><span class="draw-item-long">⫴ Длинная позиция</span><kbd>L</kbd></button>
+                <button class="dd-item" data-tool="short"><span class="draw-item-short">⫵ Короткая позиция</span><kbd>S</kbd></button>
+                <div class="dd-sep"></div>
+                <button class="dd-item" data-tool="prange"><span>↕ Диапазон цены</span><kbd>P</kbd></button>
+                <button class="dd-item" data-tool="trange"><span>↔ Диапазон времени</span><kbd>D</kbd></button>
+                <div class="dd-sep"></div>
+                <button class="dd-item" id="menu-draw-clear"><span>✕ Очистить все рисунки</span></button>
+              </div>
+            </div>
+
+            <!-- Line Color Dropdown -->
+            <div class="dd-wrap" id="dd-color">
+              <button class="dd-trigger" id="btn-color-trigger" title="Цвет линий рисования">
+                <span class="live-color-dot" id="draw-color-preview" style="background:#facc15"></span>
+                <span>Цвет</span>
+                <span class="dd-caret">▾</span>
+              </button>
+              <div class="dd-menu color-pop-menu hidden" id="draw-color-group">
+                <div class="color-pop-row">
+                  <button class="color-dot active" data-color="#facc15" style="background:#facc15"></button>
+                  <button class="color-dot" data-color="#38bdf8" style="background:#38bdf8"></button>
+                  <button class="color-dot" data-color="#10b981" style="background:#10b981"></button>
+                  <button class="color-dot" data-color="#ef4444" style="background:#ef4444"></button>
+                  <button class="color-dot" data-color="#f8fafc" style="background:#f8fafc"></button>
+                </div>
+                <label class="draw-color-picker-full">
+                  <span>Свободный цвет:</span>
+                  <input type="color" id="draw-custom-color" value="#facc15" />
+                </label>
+              </div>
+            </div>
+
+            <!-- Quick 1-click Edit Actions -->
+            <div class="quick-draw-actions">
+              <button class="btn-mini-icon" id="btn-draw-clone" title="Параллельно скопировать (Ctrl+D)" disabled>⧉</button>
+              <button class="btn-mini-icon" id="btn-draw-undo" title="Отменить (Ctrl+Z)" disabled>↩</button>
+              <button class="btn-mini-icon danger" id="btn-draw-del" title="Удалить выбранную (Delete)" disabled>✕</button>
+            </div>
+          </div>
+
+          <div class="toolbar-group">
+            <span id="draw-hint" class="draw-hint compact"></span>
+            <button class="dd-trigger btn-ind-bar" id="btn-indicators-open" title="Индикаторы, пометки новостей, календарь событий, зоны S/R, POC и MSB">
+              <span class="fx-mini">fx</span>
+              <span>Индикаторы</span>
+              <span id="ind-count-badge" class="alerts-badge">2</span>
+            </button>
+            <button class="dd-trigger btn-add-alert-bar" id="btn-toolbar-add-alert" title="Добавить уведомление на график">
+              <svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span>+ Уведомление</span>
+            </button>
+            <button class="dd-trigger desktop-only" id="btn-toggle-sidebar" title="Скрыть / показать правую панель новостей и событий">
+              <svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+              <span>Панель</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Interactive Stock Chart Card with Past & Future News/Event Pins -->
+        <div class="chart-card card" data-mobile-tab="chart">
+          <div class="chart-wrap" id="chart-wrap">
+            <div id="tv-chart"></div>
+            <canvas id="overlay-canvas"></canvas>
+            <div id="event-tooltip" class="event-tooltip hidden"></div>
+            <div id="draw-lock-badge" class="draw-lock-badge hidden">
+              <span>🔒 График зафиксирован — рисуйте</span>
+              <button id="btn-draw-unlock" type="button">Готово</button>
+            </div>
+            <div id="hist-loading-badge" class="hist-loading-badge hidden">⏳ Загрузка истории...</div>
+          </div>
+          <div class="resize-handle" data-target="chart-wrap" data-key="btc" data-default="475" data-min="240" data-max="900" title="Потяните вверх/вниз для изменения размера (двойной клик — сброс)"><span></span></div>
+        </div>
+
+        <!-- Synchronized RSI(14) + Divergences & CCI(20) Card -->
+        <div class="subchart-card card" id="osc-card" data-mobile-tab="chart">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title" id="osc-pane-title">RSI (14) &amp; CCI (20)</span>
+              <span class="osc-pill rsi" id="rsi-val">RSI: —</span>
+              <span class="osc-pill cci" id="cci-val">CCI: —</span>
+            </div>
+            <div class="subchart-right-tools">
+              <button type="button" class="btn-pane-color" data-open-ind-color="osc" title="Настроить цвета RSI / CCI" aria-label="Настроить цвета">
+                <svg class="ui-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+              <button type="button" class="btn-chart-alert" data-quick-alert="rsi" title="Добавить уведомление на RSI / CCI">+<svg class="ui-ico" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>
+              <div class="btn-group tiny" id="osc-mode-group">
+                <button class="btn-seg active" data-omode="both">Оба</button>
+                <button class="btn-seg" data-omode="rsi">RSI</button>
+                <button class="btn-seg" data-omode="cci">CCI</button>
+              </div>
+              <button type="button" class="btn-pane-close" data-close-pane="osc" title="Убрать панель RSI / CCI">✕</button>
+            </div>
+          </div>
+          <div class="osc-wrap" id="osc-wrap">
+            <div id="osc-chart"></div>
+            <canvas id="osc-overlay-canvas"></canvas>
+          </div>
+          <div class="resize-handle" data-target="osc-wrap" data-key="osc" data-default="145" data-min="95" data-max="460" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- ★ RinSignal Pro -->
+        <div class="subchart-card card ind-pane-hidden" id="rinsig-card" data-mobile-tab="chart">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">★ RinSignal Pro</span>
+              <span class="osc-pill rinsig-state" id="rinsig-state-pill">Ожидание</span>
+              <span class="osc-pill rinsig-winrate" id="rinsig-wr-pill" title="Процент сигналов, прошедших ≥ 1.4 ATR в сторону сигнала">Отработка: —</span>
+            </div>
+            <div class="subchart-right-tools">
+              <button type="button" class="btn-pane-color" data-open-ind-color="rinsignal" title="Настроить цвета RinSignal Pro" aria-label="Настроить цвета">
+                <svg class="ui-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+              <button type="button" class="btn-chart-alert" data-quick-alert="rinsignal" title="Добавить пуш-уведомление на сигналы RinSignal Pro" aria-label="Пуш-уведомление">
+                <svg class="ui-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              </button>
+              <label class="rinsig-btc-toggle" title="Показать точки LONG / SHORT прямо на графике">
+                <input type="checkbox" id="rinsig-btc-arrows" checked />
+                <span>На график</span>
+              </label>
+              <button type="button" class="btn-pane-close" data-close-pane="rinsignal" title="Убрать RinSignal Pro">✕</button>
+            </div>
+          </div>
+          <div class="ind-sub-wrap rinsig-wrap" id="rinsig-wrap">
+            <div id="rinsig-chart"></div>
+            <canvas id="rinsig-overlay-canvas"></canvas>
+          </div>
+          <div class="resize-handle" data-target="rinsig-wrap" data-key="rinsig" data-default="145" data-min="90" data-max="420" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- MACD (12, 26, 9) -->
+        <div class="subchart-card card ind-pane-hidden" id="macd-card" data-mobile-tab="chart">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">MACD (12, 26, 9)</span>
+              <span class="osc-pill cci" id="macd-val">MACD: —</span>
+              <span class="osc-pill rsi" id="macd-sig-val">Sig: —</span>
+            </div>
+            <div class="subchart-right-tools">
+              <button type="button" class="btn-pane-color" data-open-ind-color="macd" title="Настроить цвета MACD" aria-label="Настроить цвета">
+                <svg class="ui-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+              <button type="button" class="btn-pane-close" data-close-pane="macd" title="Убрать MACD">✕</button>
+            </div>
+          </div>
+          <div class="ind-sub-wrap" id="macd-wrap">
+            <div id="macd-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="macd-wrap" data-key="macd" data-default="135" data-min="90" data-max="420" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- Stochastic RSI (14) -->
+        <div class="subchart-card card ind-pane-hidden" id="stoch-card" data-mobile-tab="chart">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">Stochastic RSI (14)</span>
+              <span class="osc-pill cci" id="stoch-k-val">%K: —</span>
+              <span class="osc-pill rsi" id="stoch-d-val">%D: —</span>
+            </div>
+            <div class="subchart-right-tools">
+              <button type="button" class="btn-pane-color" data-open-ind-color="stoch" title="Настроить цвета Stochastic RSI" aria-label="Настроить цвета">
+                <svg class="ui-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+              <button type="button" class="btn-pane-close" data-close-pane="stoch" title="Убрать Stochastic RSI">✕</button>
+            </div>
+          </div>
+          <div class="ind-sub-wrap" id="stoch-wrap">
+            <div id="stoch-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="stoch-wrap" data-key="stoch" data-default="135" data-min="90" data-max="420" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- Squeeze Momentum -->
+        <div class="subchart-card card ind-pane-hidden" id="squeeze-card" data-mobile-tab="chart">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">Squeeze Momentum</span>
+              <span class="osc-pill" id="squeeze-val">Mom: —</span>
+              <span class="osc-pill" id="squeeze-state-val">—</span>
+            </div>
+            <div class="subchart-right-tools">
+              <button type="button" class="btn-pane-color" data-open-ind-color="squeeze" title="Настроить цвета Squeeze Momentum" aria-label="Настроить цвета">
+                <svg class="ui-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+              <button type="button" class="btn-pane-close" data-close-pane="squeeze" title="Убрать Squeeze Momentum">✕</button>
+            </div>
+          </div>
+          <div class="ind-sub-wrap" id="squeeze-wrap">
+            <div id="squeeze-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="squeeze-wrap" data-key="squeeze" data-default="145" data-min="90" data-max="420" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+      </section>
+
+      <!-- Investment Analytics & Macro Subcharts (Relative Strength, VIX / Fear & Greed, Institutional & Volume) -->
+      <section class="maps-column">
+        <!-- 1. Relative Strength (RS) vs Benchmark Index -->
+        <div class="subchart-card card" data-mobile-tab="maps">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">Относительная сила (RS) vs Индекс</span>
+              <span class="oi-legend-item"><i class="line-swatch price"></i> <span id="rs-stock-lbl">NVDA (%)</span></span>
+              <span class="oi-legend-item"><i class="line-swatch oi"></i> <span id="rs-bench-lbl">NASDAQ-100 (%)</span></span>
+              <span id="rs-div-pill" class="oi-div-pill neutral">Расчёт RS...</span>
+            </div>
+            <div class="subchart-right-tools">
+              <div class="btn-group tiny" id="rs-bench-group" title="Индекс для сравнения">
+                <button type="button" class="btn-seg active" data-rsb="^NDX">NDX</button>
+                <button type="button" class="btn-seg" data-rsb="^GSPC">S&amp;P 500</button>
+              </div>
+              <div class="btn-group tiny" id="rs-range-group" title="Период сравнения">
+                <button type="button" class="btn-seg" data-rsr="1m">1M</button>
+                <button type="button" class="btn-seg" data-rsr="3m">3M</button>
+                <button type="button" class="btn-seg active" data-rsr="6m">6M</button>
+                <button type="button" class="btn-seg" data-rsr="1y">1Y</button>
+                <button type="button" class="btn-seg" data-rsr="2y">2Y</button>
+              </div>
+            </div>
+          </div>
+          <div class="oi-wrap" id="rs-wrap">
+            <div id="rs-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="rs-wrap" data-key="oi" data-default="210" data-min="115" data-max="520" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- 2. VIX Volatility & CNN Fear & Greed Sentiment -->
+        <div class="subchart-card card" id="vix-card" data-mobile-tab="maps">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">Индекс страха VIX &amp; Fear &amp; Greed</span>
+              <span id="vix-pill" class="liq-pill neutral">VIX: —</span>
+              <span id="fg-pill" class="liq-pill neutral">Fear &amp; Greed: —</span>
+              <span id="fg-sub-pills" class="fg-sub-pills"></span>
+            </div>
+            <div class="hm-controls">
+              <button type="button" class="btn-chart-alert" data-quick-alert="vix" title="Добавить уведомление на уровень VIX">+VIX 🔔</button>
+              <div class="btn-group tiny" id="vix-mode-group">
+                <button type="button" class="btn-seg active" data-vmode="vix">VIX vs Цена</button>
+                <button type="button" class="btn-seg" data-vmode="fg">Fear &amp; Greed</button>
+              </div>
+            </div>
+          </div>
+          <div class="vix-wrap" id="vix-wrap">
+            <div id="vix-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="vix-wrap" data-key="liq" data-default="220" data-min="120" data-max="520" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- 3. Institutional Ownership, Wall Street Consensus & Volume Accumulation Flow -->
+        <div class="subchart-card card" id="inst-card" data-mobile-tab="maps">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">Институционалы, Консенсус и Объём</span>
+              <span id="vol-flow-pill" class="fr-live-pill">—</span>
+            </div>
+            <div class="subchart-right-tools">
+              <span id="inst-own-pill" class="osc-pill">Фонды: —</span>
+              <span id="short-int-pill" class="osc-pill">Short: —</span>
+              <span id="target-px-pill" class="osc-pill">Цель Уолл-Стрит: —</span>
+            </div>
+          </div>
+          <div class="consensus-strip" id="consensus-strip">
+            <div class="cons-col">
+              <span class="cons-lbl">Рекомендации аналитиков (<span id="cons-total">0</span>)</span>
+              <div class="cons-bar">
+                <i id="cons-buy-bar" class="c-buy" style="width:60%"></i>
+                <i id="cons-hold-bar" class="c-hold" style="width:30%"></i>
+                <i id="cons-sell-bar" class="c-sell" style="width:10%"></i>
+              </div>
+              <div class="cons-sub">
+                <span class="bull-text" id="cons-buy-txt">Buy: —</span>
+                <span class="warn-text" id="cons-hold-txt">Hold: —</span>
+                <span class="bear-text" id="cons-sell-txt">Sell: —</span>
+              </div>
+            </div>
+            <div class="cons-col metrics">
+              <div class="cons-kv"><span>Инсайдеры</span><strong id="insiders-val">—</strong></div>
+              <div class="cons-kv"><span>Short Ratio</span><strong id="short-ratio-val">—</strong></div>
+              <div class="cons-kv"><span>Beta</span><strong id="beta-val">—</strong></div>
+              <div class="cons-kv"><span>Сектор</span><strong id="sector-val">—</strong></div>
+            </div>
+          </div>
+          <div class="funding-wrap" id="vol-wrap">
+            <div id="vol-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="vol-wrap" data-key="fr" data-default="185" data-min="110" data-max="460" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- Lower Dual Grid: Key S/R Zones + Quarterly EPS & Bank Rating Actions -->
+        <div class="bottom-grid">
+          <div class="card panel" data-mobile-tab="maps">
+            <div class="panel-header">
+              <h2>Ключевые зоны (S/R) и структура</h2>
+              <span class="badge-muted" id="zones-count">0 зон</span>
+            </div>
+            <div class="zones-list" id="zones-list">
+              <div class="empty-msg">Определяем зоны поддержки и сопротивления...</div>
+            </div>
+          </div>
+
+          <div class="card panel" data-mobile-tab="events">
+            <div class="panel-header">
+              <h2>Отчёты EPS и рейтинги банков</h2>
+              <span class="badge-muted" id="eps-count-badge">—</span>
+            </div>
+            <div class="eps-ratings-list" id="eps-ratings-list">
+              <div class="empty-msg">Загрузка квартальных отчётов и рейтингов...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Upcoming Catalysts & Stock/Macro News Feed (Replaces DOM & Dominance!) -->
+      <aside class="right-column">
+        <!-- Upcoming Catalysts Card -->
+        <div class="card panel catalysts-card" id="catalysts-card" data-mobile-tab="events">
+          <div class="panel-header">
+            <h2>Предстоящие события (Календарь)</h2>
+            <span id="catalysts-count" class="verdict-badge neutral">0</span>
+          </div>
+          <div class="catalysts-grid" id="catalysts-list">
+            <div class="empty-msg">Загрузка календаря событий...</div>
+          </div>
+        </div>
+
+        <!-- Automatic Stock & Macro/Geopolitics News Card -->
+        <div class="card panel news-card" id="news-card" data-mobile-tab="news">
+          <div class="news-header">
+            <div class="news-title-row">
+              <h2>Новости и события по акции</h2>
+              <button type="button" class="btn-mini-icon sm" id="btn-news-refresh" title="Обновить ленту новостей и календарь">↻</button>
+            </div>
+            <div class="btn-group tiny news-filter-group" id="news-filter-group">
+              <button type="button" class="btn-seg active" data-nfilt="all">Все</button>
+              <button type="button" class="btn-seg" data-nfilt="stock">По акции</button>
+              <button type="button" class="btn-seg" data-nfilt="macro">Макро и геополит.</button>
+              <button type="button" class="btn-seg" data-nfilt="upcoming">Предстоящие</button>
+            </div>
+          </div>
+
+          <div class="news-legend-strip">
+            <span class="nl-chip pos">● Позитив</span>
+            <span class="nl-chip neg">● Негатив</span>
+            <span class="nl-chip macro">● Макро/ФРС</span>
+            <span class="nl-chip geo">● Геополитика</span>
+            <span class="nl-chip fut">◆ Будущее</span>
+          </div>
+
+          <div class="news-list" id="news-list">
+            <div class="empty-msg">Поиск новостей и событий по акции...</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Floating Mobile Drawing Action Strip -->
+    <div id="mobile-draw-bar" class="mobile-draw-bar" aria-label="Панель рисования">
+      <button type="button" class="mdb-btn" data-mtool="trend" title="Линия тренда">╱</button>
+      <button type="button" class="mdb-btn" data-mtool="ray" title="Луч">↗</button>
+      <button type="button" class="mdb-btn" data-mtool="hline" title="Уровень">―</button>
+      <button type="button" class="mdb-btn" data-mtool="brush" title="Кисть">✎</button>
+      <button type="button" class="mdb-btn" data-mtool="rect" title="Прямоугольник">▭</button>
+      <button type="button" class="mdb-btn mdb-long" data-mtool="long" title="Длинная позиция (Long)">L</button>
+      <button type="button" class="mdb-btn mdb-short" data-mtool="short" title="Короткая позиция (Short)">S</button>
+      <button type="button" class="mdb-btn" data-mtool="prange" title="Диапазон цены">↕</button>
+      <button type="button" class="mdb-btn" data-mtool="trange" title="Диапазон времени">↔</button>
+      <label class="mdb-color" title="Цвет рисунка">
+        <span id="mdb-color-dot" style="background:#facc15"></span>
+        <input type="color" id="mdb-color-input" value="#facc15" />
+      </label>
+      <button type="button" class="mdb-btn" id="mdb-clone" title="Копировать" disabled>⧉</button>
+      <button type="button" class="mdb-btn" id="mdb-undo" title="Отменить" disabled>↩</button>
+      <button type="button" class="mdb-btn danger" id="mdb-del" title="Удалить выбранный" disabled>✕</button>
+      <button type="button" class="mdb-btn done" id="mdb-close" title="Закрыть панель рисования">✓</button>
+    </div>
+
+    <!-- TradingView-Style Smartphone Quick Bar -->
+    <div class="tv-mobile-bar" id="tv-mobile-bar" aria-label="Панель инструментов TradingView">
+      <button type="button" class="tvb-pill tvb-coin-btn" id="tvb-market" title="Выбрать акцию или индекс (NASDAQ / S&P 500)">
+        <span id="tvb-market-label">NASDAQ • NVDA</span>
+        <span class="tvb-caret">▾</span>
+      </button>
+      <button type="button" class="tvb-pill" id="tvb-tf" title="Выбрать таймфрейм">
+        <span id="tvb-tf-label">1d</span>
+      </button>
+      <button type="button" class="tvb-ico-btn" id="tvb-draw" title="Рисование (Тренд, Луч, Уровень)">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      </button>
+      <button type="button" class="tvb-ico-btn" id="tvb-ind" title="Индикаторы и слои">
+        <span class="tvb-fx">fx</span>
+        <span id="tvb-ind-badge" class="tvb-mini-badge">2</span>
+      </button>
+      <button type="button" class="tvb-ico-btn" id="tvb-alerts" title="Уведомления на телефон">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span id="tvb-alerts-badge" class="tvb-mini-badge hidden">0</span>
+      </button>
+    </div>
+
+    <!-- Smartphone Bottom Navigation Bar -->
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Мобильная навигация">
+      <button class="mnav-btn active" data-mtab="chart">
+        <span class="mnav-ico"><svg class="ui-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg></span>
+        <span>График</span>
+      </button>
+      <button class="mnav-btn" data-mtab="maps">
+        <span class="mnav-ico"><svg class="ui-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg></span>
+        <span>RS / VIX</span>
+      </button>
+      <button class="mnav-btn" data-mtab="news">
+        <span class="mnav-ico"><svg class="ui-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg></span>
+        <span>Новости</span>
+      </button>
+      <button class="mnav-btn" data-mtab="events">
+        <span class="mnav-ico"><svg class="ui-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
+        <span>События</span>
+      </button>
+    </nav>
+
+    <div id="alert-toast-stack" class="alert-toast-stack"></div>
+    <div id="pwa-toast" class="pwa-toast hidden"></div>
+  </div>
+
+  <script src="/static/app.js?v=1"></script>
+</body>
+</html>
