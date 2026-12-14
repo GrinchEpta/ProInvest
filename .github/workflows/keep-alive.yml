@@ -1,0 +1,25 @@
+name: Keep ProInvest Awake
+
+on:
+  schedule:
+    # Off-peak 12-minute cadence avoids GitHub's :00/:05 cron drop-zone and stays under Render's 15-minute idle spin-down limit
+    - cron: "7,19,31,43,55 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: proinvest-keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Wake / Verify ProInvest
+        env:
+          TARGET_URL: ${{ vars.PROINVEST_URL || 'https://proinvest-ex0a.onrender.com' }}
+        run: |
+          echo "Pinging ${TARGET_URL}/api/health ..."
+          curl -fsS --retry 2 --retry-delay 5 --max-time 60 "${TARGET_URL}/api/health"
+          echo ""
+          echo "ProInvest is awake!"
