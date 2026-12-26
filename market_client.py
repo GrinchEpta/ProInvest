@@ -15,8 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import datetime as dt
+import html as html_mod
 import io
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import quote
@@ -217,6 +220,48 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
         return float(s)
     except ValueError:
         return default
+
+
+def _parse_compact_money(raw: Any) -> float:
+    """Parse values like '3.404T', '3404.28B', '850.5M', '120K' into USD float."""
+    if raw is None:
+        return 0.0
+    s = str(raw).replace("$", "").replace(",", "").strip().upper()
+    if not s or s in ("-", "N/A", "NA", "NONE"):
+        return 0.0
+    mult = 1.0
+    if s.endswith("T"):
+        mult, s = 1e12, s[:-1]
+    elif s.endswith("B"):
+        mult, s = 1e9, s[:-1]
+    elif s.endswith("M"):
+        mult, s = 1e6, s[:-1]
+    elif s.endswith("K"):
+        mult, s = 1e3, s[:-1]
+    try:
+        val = float(s.strip())
+        return val * mult if val == val else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _parse_us_date(raw: Any) -> tuple[int, str]:
+    """Parse '02/23/2027(est)', 'Dec 09, 2026', or '2027-02-23' into (epoch_ts, YYYY-MM-DD)."""
+    if not raw:
+        return 0, ""
+    s = re.sub(r"\([^)]*\)", "", str(raw)).strip()
+    for fmt in ("%m/%d/%Y", "%Y-%m-%d", "%b %d, %Y", "%B %d, %Y", "%b %d %Y"):
+        try:
+            d = dt.datetime.strptime(s, fmt).replace(tzinfo=dt.timezone.utc)
+            return int(d.timestamp()), d.strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return 0, ""
+
+
+def _strip_html(raw: str) -> str:
+    txt = re.sub(r"<[^>]+>", "", raw)
+    return html_mod.unescape(txt).strip()
 
 
 def _aggregate_4h_candles(candles_1h: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -426,7 +471,39 @@ class MarketDataHub:
                 return out
         except Exception as exc:
             logger.warning("Nasdaq-100 catalog fetch warning: %s", exc)
-            return []
+
+        # Cloud-safe fallback (StockAnalysis NASDAQ-100 HTML table when api.nasdaq.com blocks datacenter IPs)
+        try:
+            sa_url = "https://stockanalysis.com/list/nasdaq-100-stocks/"
+            async with self.session.get(
+                sa_url,
+                headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*;q=0.8"},
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                if resp.status == 200:
+                    body = await resp.text()
+                    seen_syms: set[str] = set()
+                    out_sa: list[dict[str, Any]] = []
+                    # Match table rows linking /stocks/<sym>/ with adjacent company name cell
+                    for m in re.finditer(
+                        r'href="/stocks/([a-z0-9.\-]+)/"[^>]*>([A-Z0-9.\-]+)</a>\s*</td>\s*<td[^>]*>([^<]{2,120})</td>',
+                        body,
+                        re.S,
+                    ):
+                        sym = normalize_ticker(m.group(2))
+                        if not sym or sym in seen_syms or len(sym) > 6:
+                            continue
+                        seen_syms.add(sym)
+                        out_sa.append({
+                            "symbol": sym,
+                            "name": html_mod.unescape(m.group(3)).strip(),
+                            "is_index": False,
+                        })
+                    if len(out_sa) >= 50:
+                        return out_sa
+        except Exception as exc:
+            logger.warning("StockAnalysis Nasdaq-100 fallback warning: %s", exc)
+        return []
 
     async def _fetch_sp500_list(self) -> list[dict[str, Any]]:
         url = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
@@ -963,5 +1040,304 @@ class MarketDataHub:
                 })
             profile["rating_actions"] = uh_out
 
+        # Cloud-IP fallback: when Yahoo quoteSummary is rate-limited/empty (e.g. on Render),
+        # enrich fundamentals, institutional %, consensus targets, calendar & bank ratings from CNBC + Finviz + StockAnalysis
+        needs_fallback = (
+            profile["market_cap"] <= 0
+            or profile["pe_ttm"] is None
+            or profile["institutions_pct"] is None
+            or not profile["rating_actions"]
+        )
+        if needs_fallback:
+            await self._enrich_profile_from_cloud_fallbacks(symbol, profile)
+
         self._profile_cache[symbol] = (now, profile)
         return profile
+
+    async def _enrich_profile_from_cloud_fallbacks(self, symbol: str, profile: dict[str, Any]) -> None:
+        """Free cloud-friendly fallback enrichment via CNBC JSON + Finviz + StockAnalysis."""
+        sym_clean = symbol.replace("-", ".")
+        finviz_sym = symbol.replace(".", "-")
+        sa_sym = symbol.lower().replace(".", "-")
+        web_headers = {
+            "User-Agent": USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml,application/json,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+
+        async def _fetch_cnbc() -> dict[str, Any]:
+            url = (
+                "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol"
+                f"?symbols={quote(sym_clean, safe='')}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1"
+            )
+            try:
+                async with self.session.get(url, headers=web_headers, timeout=aiohttp.ClientTimeout(total=8)) as r:
+                    if r.status != 200:
+                        return {}
+                    data = await r.json(content_type=None)
+                    q_list = data.get("FormattedQuoteResult", {}).get("FormattedQuote") or []
+                    return q_list[0] if q_list and isinstance(q_list[0], dict) else {}
+            except Exception as exc:
+                logger.debug("CNBC fallback warning (%s): %s", symbol, exc)
+                return {}
+
+        async def _fetch_finviz() -> str:
+            url = f"https://finviz.com/quote.ashx?t={quote(finviz_sym, safe='')}"
+            try:
+                async with self.session.get(url, headers=web_headers, timeout=aiohttp.ClientTimeout(total=9)) as r:
+                    return await r.text() if r.status == 200 else ""
+            except Exception as exc:
+                logger.debug("Finviz fallback warning (%s): %s", symbol, exc)
+                return ""
+
+        async def _fetch_stockanalysis_forecast() -> str:
+            url = f"https://stockanalysis.com/stocks/{quote(sa_sym, safe='-')}/forecast/"
+            try:
+                async with self.session.get(url, headers=web_headers, timeout=aiohttp.ClientTimeout(total=9)) as r:
+                    return await r.text() if r.status == 200 else ""
+            except Exception as exc:
+                logger.debug("StockAnalysis forecast fallback warning (%s): %s", symbol, exc)
+                return ""
+
+        cnbc_q, fv_html, sa_html = await asyncio.gather(
+            _fetch_cnbc(),
+            _fetch_finviz(),
+            _fetch_stockanalysis_forecast(),
+            return_exceptions=False,
+        )
+
+        # 1. CNBC JSON enrichment (Market Cap, P/E, Forward P/E, Dividend, Beta, 52W, Next Earnings, Ex-Div)
+        if cnbc_q:
+            if profile["market_cap"] <= 0:
+                mc = _parse_compact_money(cnbc_q.get("mktcapView"))
+                if mc > 0:
+                    profile["market_cap"] = mc
+                    profile["market_cap_fmt"] = _format_usd(mc)
+            if profile["pe_ttm"] is None:
+                pe = _safe_float(cnbc_q.get("pe"))
+                if pe > 0:
+                    profile["pe_ttm"] = round(pe, 2)
+            if profile["pe_fwd"] is None:
+                fpe = _safe_float(cnbc_q.get("fpe"))
+                if fpe > 0:
+                    profile["pe_fwd"] = round(fpe, 2)
+            if profile["div_yield_pct"] is None:
+                dy = _safe_float(cnbc_q.get("dividendyield"))
+                if dy > 0:
+                    profile["div_yield_pct"] = round(dy, 2)
+            if profile["annual_div"] is None:
+                dv = _safe_float(cnbc_q.get("dividend"))
+                if dv > 0:
+                    profile["annual_div"] = round(dv, 2)
+            if profile["beta"] is None:
+                bt = _safe_float(cnbc_q.get("beta"))
+                if bt != 0:
+                    profile["beta"] = round(bt, 2)
+            if not profile["week52_high"]:
+                yh = _safe_float(cnbc_q.get("yrhiprice"))
+                if yh > 0:
+                    profile["week52_high"] = round(yh, 2)
+            if not profile["week52_low"]:
+                yl = _safe_float(cnbc_q.get("yrloprice"))
+                if yl > 0:
+                    profile["week52_low"] = round(yl, 2)
+            if not profile["exchange"] and cnbc_q.get("exchange"):
+                profile["exchange"] = str(cnbc_q.get("exchange"))
+
+            ev = cnbc_q.get("EventData") or {}
+            if isinstance(ev, dict):
+                if not profile["next_earnings_ts"] and ev.get("next_earnings_date"):
+                    raw_ed = str(ev.get("next_earnings_date"))
+                    ets, estr = _parse_us_date(raw_ed)
+                    if ets > 0:
+                        profile["next_earnings_ts"] = ets
+                        profile["next_earnings_str"] = estr
+                        profile["is_earnings_est"] = "est" in raw_ed.lower()
+                if not profile["ex_dividend_ts"] and ev.get("div_ex_date"):
+                    dts, dstr = _parse_us_date(ev.get("div_ex_date"))
+                    if dts > 0:
+                        profile["ex_dividend_ts"] = dts
+                        profile["ex_dividend_str"] = dstr
+
+        # 2. Finviz HTML enrichment (Inst Own, Insider Own, Short Float, Short Ratio, Target, Recom, Bank Ratings)
+        if fv_html:
+            cells = re.findall(r'<td[^>]*class="snapshot-td2[^"]*"[^>]*>(.*?)</td>', fv_html, re.S)
+            clean_cells = [_strip_html(c) for c in cells]
+            kv = dict(zip(clean_cells[0::2], clean_cells[1::2]))
+
+            if profile["market_cap"] <= 0 and kv.get("Market Cap"):
+                mc = _parse_compact_money(kv.get("Market Cap"))
+                if mc > 0:
+                    profile["market_cap"] = mc
+                    profile["market_cap_fmt"] = _format_usd(mc)
+            if profile["pe_ttm"] is None and kv.get("P/E"):
+                pe = _safe_float(kv.get("P/E"))
+                if pe > 0:
+                    profile["pe_ttm"] = round(pe, 2)
+            if profile["pe_fwd"] is None and kv.get("Forward P/E"):
+                fpe = _safe_float(kv.get("Forward P/E"))
+                if fpe > 0:
+                    profile["pe_fwd"] = round(fpe, 2)
+            if profile["div_yield_pct"] is None:
+                div_str = kv.get("Dividend Est.") or kv.get("Dividend TTM") or kv.get("Dividend %") or ""
+                m_pct = re.search(r"\(([\d.]+)%\)", div_str)
+                if m_pct:
+                    dy = _safe_float(m_pct.group(1))
+                    if dy > 0:
+                        profile["div_yield_pct"] = round(dy, 2)
+                elif "%" in div_str:
+                    dy = _safe_float(div_str)
+                    if dy > 0:
+                        profile["div_yield_pct"] = round(dy, 2)
+                m_amt = re.match(r"^([\d.]+)", div_str)
+                if profile["annual_div"] is None and m_amt:
+                    dv = _safe_float(m_amt.group(1))
+                    if dv > 0:
+                        profile["annual_div"] = round(dv, 2)
+            if profile["institutions_pct"] is None and kv.get("Inst Own"):
+                val = _safe_float(kv.get("Inst Own"))
+                if val > 0:
+                    profile["institutions_pct"] = round(val, 1)
+            if profile["insiders_pct"] is None and kv.get("Insider Own"):
+                val = _safe_float(kv.get("Insider Own"))
+                if val > 0:
+                    profile["insiders_pct"] = round(val, 1)
+            if profile["short_pct_float"] is None and kv.get("Short Float"):
+                val = _safe_float(kv.get("Short Float"))
+                if val > 0:
+                    profile["short_pct_float"] = round(val, 2)
+            if profile["short_ratio"] is None and kv.get("Short Ratio"):
+                val = _safe_float(kv.get("Short Ratio"))
+                if val > 0:
+                    profile["short_ratio"] = round(val, 2)
+            if profile["target_mean"] is None and kv.get("Target Price"):
+                val = _safe_float(kv.get("Target Price"))
+                if val > 0:
+                    profile["target_mean"] = round(val, 2)
+            if profile["beta"] is None and kv.get("Beta"):
+                val = _safe_float(kv.get("Beta"))
+                if val != 0:
+                    profile["beta"] = round(val, 2)
+            if not profile["rec_key"] and kv.get("Recom"):
+                rec_num = _safe_float(kv.get("Recom"))
+                if 0 < rec_num <= 1.65:
+                    profile["rec_key"] = "strong_buy"
+                elif rec_num <= 2.45:
+                    profile["rec_key"] = "buy"
+                elif rec_num <= 3.35:
+                    profile["rec_key"] = "hold"
+                elif rec_num > 3.35:
+                    profile["rec_key"] = "sell"
+
+            # Finviz sector & industry links
+            if not profile["sector"]:
+                sec_m = re.search(r'f=sec_[^"]+">([^<]+)</a>', fv_html)
+                if sec_m:
+                    profile["sector"] = html_mod.unescape(sec_m.group(1)).strip()
+            if not profile["industry"]:
+                ind_m = re.search(r'f=ind_[^"]+">([^<]+)</a>', fv_html)
+                if ind_m:
+                    profile["industry"] = html_mod.unescape(ind_m.group(1)).strip()
+
+            # Finviz Bank Ratings table
+            if not profile["rating_actions"]:
+                ra_out: list[dict[str, Any]] = []
+                for row_html in re.findall(r'<tr[^>]*class="styled-row[^"]*"[^>]*>(.*?)</tr>', fv_html, re.S)[:18]:
+                    raw_tds = re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S)
+                    if len(raw_tds) < 4:
+                        continue
+                    date_str = _strip_html(raw_tds[0])
+                    ts, _ = _parse_us_date(date_str)
+                    if ts <= 0:
+                        continue
+                    act_raw = _strip_html(raw_tds[1]).lower()
+                    if "upgrade" in act_raw:
+                        act = "up"
+                    elif "downgrade" in act_raw:
+                        act = "down"
+                    elif "init" in act_raw:
+                        act = "init"
+                    else:
+                        act = "main"
+                    # Remove Finviz 1-letter monogram span before extracting firm name
+                    firm_td = re.sub(r"<span[^>]*>[^<]{1,2}</span>", "", raw_tds[2])
+                    firm = _strip_html(firm_td)
+                    if len(firm) >= 3 and firm[0].isupper() and firm[1].isupper() and firm[0] == firm[1]:
+                        firm = firm[1:]
+                    grade_txt = _strip_html(raw_tds[3])
+                    if "→" in grade_txt:
+                        parts = [p.strip() for p in grade_txt.split("→", 1)]
+                        from_g, to_g = parts[0], parts[1]
+                    elif "->" in grade_txt:
+                        parts = [p.strip() for p in grade_txt.split("->", 1)]
+                        from_g, to_g = parts[0], parts[1]
+                    else:
+                        from_g, to_g = "", grade_txt
+                    pt_prior = None
+                    pt_cur = None
+                    if len(raw_tds) >= 5:
+                        pt_txt = _strip_html(raw_tds[4])
+                        pts = re.findall(r"\$?([\d,]+(?:\.\d+)?)", pt_txt)
+                        if len(pts) >= 2:
+                            pt_prior = round(_safe_float(pts[0]), 2)
+                            pt_cur = round(_safe_float(pts[1]), 2)
+                        elif len(pts) == 1:
+                            pt_cur = round(_safe_float(pts[0]), 2)
+                    ra_out.append({
+                        "time": ts,
+                        "firm": firm,
+                        "to_grade": to_g,
+                        "from_grade": from_g,
+                        "action": act,
+                        "pt_action": _strip_html(raw_tds[1]),
+                        "pt_current": pt_cur,
+                        "pt_prior": pt_prior,
+                    })
+                if ra_out:
+                    profile["rating_actions"] = ra_out
+
+        # 3. StockAnalysis Forecast enrichment (Analyst Target Low/High/Avg/Count & Consensus)
+        if sa_html:
+            tm = re.search(r"targets:\s*\{([^}]+)\}", sa_html)
+            if tm:
+                blk = tm.group(1)
+                def _sa_num(key: str) -> float:
+                    m = re.search(rf"\b{key}:\s*([\d.]+)", blk)
+                    return float(m.group(1)) if m else 0.0
+                avg_t = _sa_num("average")
+                low_t = _sa_num("low")
+                hi_t = _sa_num("high")
+                cnt_t = int(_sa_num("count"))
+                if avg_t > 0 and profile["target_mean"] is None:
+                    profile["target_mean"] = round(avg_t, 2)
+                if low_t > 0 and profile["target_low"] is None:
+                    profile["target_low"] = round(low_t, 2)
+                if hi_t > 0 and profile["target_high"] is None:
+                    profile["target_high"] = round(hi_t, 2)
+                if cnt_t > 0 and not profile["analyst_opinions"]:
+                    profile["analyst_opinions"] = cnt_t
+            cm = re.search(r'consensus:"([^"]+)"', sa_html)
+            if cm and not profile["rec_key"]:
+                profile["rec_key"] = cm.group(1).strip().lower().replace(" ", "_")
+
+            # Synthesize Buy/Hold/Sell counts from rating_actions when Yahoo recommendationTrend is unavailable
+            if not profile["rec_counts"] and profile["rating_actions"]:
+                sb = b = h = s_cnt = 0
+                for ra in profile["rating_actions"]:
+                    g = (ra.get("to_grade") or "").lower()
+                    if any(w in g for w in ("strong buy", "top pick", "conviction")):
+                        sb += 1
+                    elif any(w in g for w in ("buy", "outperform", "overweight", "positive")):
+                        b += 1
+                    elif any(w in g for w in ("sell", "underperform", "underweight", "reduce")):
+                        s_cnt += 1
+                    elif g:
+                        h += 1
+                if (sb + b + h + s_cnt) > 0:
+                    profile["rec_counts"] = {
+                        "strongBuy": sb,
+                        "buy": b,
+                        "hold": h,
+                        "sell": s_cnt,
+                        "strongSell": 0,
+                    }
