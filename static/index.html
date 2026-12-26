@@ -8,10 +8,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ProInvest" />
   <title>ProInvest — Акции NASDAQ / S&P 500, Новости и События на графике</title>
-  <link rel="manifest" href="/manifest.json?v=1" />
-  <link rel="icon" type="image/png" href="/static/favicon.png?v=1" />
-  <link rel="apple-touch-icon" href="/static/icon-192.png?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=1" />
+  <link rel="manifest" href="/manifest.json?v=2" />
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=2" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png?v=2" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body data-mtab="chart">
@@ -195,6 +195,42 @@
             <button class="preset-card" data-preset="navy">
               <span class="preset-swatch-row"><i style="background:#081426"></i><i style="background:#14b8a6"></i><i style="background:#f43f5e"></i></span>
               <span>Синяя ночь</span>
+            </button>
+            <button class="preset-card" data-preset="tradingview">
+              <span class="preset-swatch-row"><i style="background:#131722"></i><i style="background:#089981"></i><i style="background:#f23645"></i></span>
+              <span>TradingView</span>
+            </button>
+            <button class="preset-card" data-preset="mono">
+              <span class="preset-swatch-row"><i style="background:#0b0b0c"></i><i style="background:#ffffff"></i><i style="background:#71717a"></i></span>
+              <span>Монохром Ч/Б</span>
+            </button>
+            <button class="preset-card" data-preset="minimal_light">
+              <span class="preset-swatch-row"><i style="background:#fafafa;border:1px solid #d4d4d8"></i><i style="background:#18181b"></i><i style="background:#a1a1aa"></i></span>
+              <span>Светлый минимал</span>
+            </button>
+            <button class="preset-card" data-preset="gold">
+              <span class="preset-swatch-row"><i style="background:#0f0d08"></i><i style="background:#f59e0b"></i><i style="background:#ef4444"></i></span>
+              <span>Золотой капитал</span>
+            </button>
+            <button class="preset-card" data-preset="nordic">
+              <span class="preset-swatch-row"><i style="background:#2e3440"></i><i style="background:#a3be8c"></i><i style="background:#bf616a"></i></span>
+              <span>Nordic</span>
+            </button>
+            <button class="preset-card" data-preset="terminal">
+              <span class="preset-swatch-row"><i style="background:#040d08"></i><i style="background:#22c55e"></i><i style="background:#ef4444"></i></span>
+              <span>Терминал</span>
+            </button>
+            <button class="preset-card" data-preset="cyberpunk">
+              <span class="preset-swatch-row"><i style="background:#0e081a"></i><i style="background:#00f5d4"></i><i style="background:#ff2e93"></i></span>
+              <span>Киберпанк</span>
+            </button>
+            <button class="preset-card" data-preset="sand">
+              <span class="preset-swatch-row"><i style="background:#f5efe6;border:1px solid #d6cbb8"></i><i style="background:#2e7d32"></i><i style="background:#c62828"></i></span>
+              <span>Тёплый песок</span>
+            </button>
+            <button class="preset-card" data-preset="wine">
+              <span class="preset-swatch-row"><i style="background:#140b10"></i><i style="background:#10b981"></i><i style="background:#e11d48"></i></span>
+              <span>Винный карбон</span>
             </button>
           </div>
         </div>
@@ -388,7 +424,9 @@
             <label class="alert-field">
               <span>График</span>
               <select id="alert-chart">
+                <option value="proai">✦ ProAI (A+ точки входа)</option>
                 <option value="rinsignal">★ RinSignal Pro (Точки входа)</option>
+                <option value="adx">ADX (14) — Пересечение +DI / -DI</option>
                 <option value="price" selected>Цена акции</option>
                 <option value="rsi">RSI (14)</option>
                 <option value="cci">CCI (20)</option>
@@ -425,6 +463,14 @@
                 <input type="number" id="alert-target" step="any" placeholder="Например 135.00" required />
                 <button type="button" id="btn-alert-fill-cur" class="btn-fill-cur" title="Подставить текущее значение">Тек.</button>
               </div>
+            </label>
+            <label class="alert-field hidden" id="alert-proai-grade-field">
+              <span>Сила сигнала ProAI</span>
+              <select id="alert-proai-score">
+                <option value="7.5" selected>Отборные A+ (≥7.5/10)</option>
+                <option value="8.2">Снайпер A++ (≥8.2/10)</option>
+                <option value="7.0">Сильные A (≥7.0/10)</option>
+              </select>
             </label>
           </div>
 
@@ -499,6 +545,8 @@
 
         <div class="ind-quick-sets" id="ind-quick-sets">
           <button type="button" class="alert-chip" data-indset="empty">Пустой график</button>
+          <button type="button" class="alert-chip" data-indset="proai">✦ ProAI + SL</button>
+          <button type="button" class="alert-chip" data-indset="smartmoney">Smart Money (FVG+ADX)</button>
           <button type="button" class="alert-chip" data-indset="invest">Инвест + Новости</button>
           <button type="button" class="alert-chip" data-indset="signal">★ RinSignal Pro</button>
           <button type="button" class="alert-chip" data-indset="tv">RSI + Squeeze</button>
@@ -654,6 +702,94 @@
               </div>
               <input type="checkbox" class="tv-switch" data-ind="supertrend" />
             </label>
+            <label class="ind-row" data-ind-name="fvg fair value gap сбор ликвидности sweeps smart money">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#14b8a6"></span>
+                <div>
+                  <div class="ind-name">FVG + Сбор ликвидности (Sweeps)</div>
+                  <div class="ind-desc">Имбалансы цены (Fair Value Gaps) и свипы экстремумов</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="fvg" />
+            </label>
+            <label class="ind-row" data-ind-name="vpvr профиль объема vah val value area">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#38bdf8"></span>
+                <div>
+                  <div class="ind-name">Профиль объёма (VPVR + VAH/VAL)</div>
+                  <div class="ind-desc">Горизонтальная гистограмма объёма справа + зона 70%</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="vpvr" />
+            </label>
+            <label class="ind-row" data-ind-name="уровни дня недели pdh pdl pwh pwl">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#f59e0b"></span>
+                <div>
+                  <div class="ind-name">Уровни дня и недели (PDH/PDL/PWH/PWL)</div>
+                  <div class="ind-desc">Ключевые максимумы и минимумы прошлой сессии и недели</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="levels" />
+            </label>
+            <label class="ind-row" data-ind-name="atr trailing stop chandelier exit стоп">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#ec4899"></span>
+                <div>
+                  <div class="ind-name">ATR Trailing Stop (Chandelier Exit)</div>
+                  <div class="ind-desc">Динамический трейлинг-стоп по волатильности ATR(14)</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="atrstop" />
+            </label>
+            <div class="ind-row-wrap">
+              <label class="ind-row ind-row-featured" data-ind-name="proai quant ии точки входа сигналы ai">
+                <div class="ind-row-info">
+                  <span class="ind-dot" style="background:linear-gradient(135deg,#38bdf8,#22c55e,#a855f7)"></span>
+                  <div>
+                    <div class="ind-name">✦ ProAI Quant (ИИ-точки входа)</div>
+                    <div class="ind-desc">Мультифакторный отбор входов + бэктест отработки TP1/TP2</div>
+                  </div>
+                </div>
+                <div class="ind-row-actions">
+                  <button type="button" class="btn-ind-gear" id="btn-proai-cfg" title="Настройки ProAI Quant">⚙</button>
+                  <input type="checkbox" class="tv-switch" data-ind="proai" />
+                </div>
+              </label>
+              <div class="ind-inline-cfg hidden" id="proai-inline-cfg">
+                <div class="ind-cfg-row">
+                  <span>Строгость ИИ-фильтра</span>
+                  <div class="btn-group tiny" id="proai-mode-group">
+                    <button type="button" class="btn-seg" data-aimode="more">Больше</button>
+                    <button type="button" class="btn-seg active" data-aimode="balanced">Баланс</button>
+                    <button type="button" class="btn-seg" data-aimode="strict">Строго</button>
+                  </div>
+                </div>
+                <div class="ind-cfg-row">
+                  <span>Линии TP1 / TP2 / SL</span>
+                  <div class="btn-group tiny" id="proai-lines-group">
+                    <button type="button" class="btn-seg active" data-ailines="1">Вкл</button>
+                    <button type="button" class="btn-seg" data-ailines="0">Скрыть</button>
+                  </div>
+                </div>
+                <div class="ind-cfg-colors">
+                  <label><span>ЛОНГ</span><input type="color" data-ckey="proaiLong" /></label>
+                  <label><span>ШОРТ</span><input type="color" data-ckey="proaiShort" /></label>
+                  <label><span>TP</span><input type="color" data-ckey="proaiTp" /></label>
+                  <label><span>SL</span><input type="color" data-ckey="proaiSl" /></label>
+                </div>
+              </div>
+            </div>
+            <label class="ind-row ind-row-featured" data-ind-name="умный стоп лосс smart sl tp тейк профит риск">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#f59e0b"></span>
+                <div>
+                  <div class="ind-name">★ Умный Стоп-Лосс (Smart SL / TP)</div>
+                  <div class="ind-desc">Авто-уровни SL за зоной S/R + ATR и цели TP1 / TP2</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="smartsl" />
+            </label>
           </div>
         </div>
 
@@ -669,6 +805,36 @@
                 </div>
               </div>
               <input type="checkbox" class="tv-switch" data-ind="rinsignal" />
+            </label>
+            <label class="ind-row ind-row-featured" data-ind-name="поток фондов smart flow институционалы умные деньги объемы">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#10b981"></span>
+                <div>
+                  <div class="ind-name">🏛 Поток фондов (Smart Flow)</div>
+                  <div class="ind-desc">Всплески набора/сброса институционалов и уровни объёма</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="smartflow" />
+            </label>
+            <label class="ind-row" data-ind-name="adx 14 di+ di- фильтр флэта сила тренда">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#f59e0b"></span>
+                <div>
+                  <div class="ind-name">ADX (14) + DI+ / DI- (Фильтр флэта)</div>
+                  <div class="ind-desc">Сила тренда (порог 25) и пересечения +DI / -DI</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="adx" />
+            </label>
+            <label class="ind-row" data-ind-name="объемная дельта volume delta покупки продажи">
+              <div class="ind-row-info">
+                <span class="ind-dot" style="background:#22d3ee"></span>
+                <div>
+                  <div class="ind-name">Объёмная дельта (Volume Delta)</div>
+                  <div class="ind-desc">Давление покупателей vs продавцов внутри каждого бара</div>
+                </div>
+              </div>
+              <input type="checkbox" class="tv-switch" data-ind="vdelta" />
             </label>
             <label class="ind-row" data-ind-name="rsi 14 divergence дивергенции">
               <div class="ind-row-info">
@@ -894,6 +1060,8 @@
           <div class="chart-wrap" id="chart-wrap">
             <div id="tv-chart"></div>
             <canvas id="overlay-canvas"></canvas>
+            <button type="button" id="chart-ai-pill" class="chart-float-pill ai hidden" title="Перейти к последнему сигналу ProAI Quant"></button>
+            <button type="button" id="chart-next-event-pill" class="chart-float-pill next-ev hidden" title="Перейти к ближайшему событию на графике"></button>
             <div id="event-tooltip" class="event-tooltip hidden"></div>
             <div id="draw-lock-badge" class="draw-lock-badge hidden">
               <span>🔒 График зафиксирован — рисуйте</span>
@@ -1022,6 +1190,72 @@
             <div id="squeeze-chart"></div>
           </div>
           <div class="resize-handle" data-target="squeeze-wrap" data-key="squeeze" data-default="145" data-min="90" data-max="420" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- 🏛 Поток фондов (Smart Flow) -->
+        <div class="subchart-card card ind-pane-hidden" id="smartflow-card" data-mobile-tab="chart">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">🏛 Поток фондов (Smart Flow)</span>
+              <span class="osc-pill" id="sf-bias-pill">Поток: —</span>
+              <span class="osc-pill" id="sf-clusters-pill">Кластеры: —</span>
+            </div>
+            <div class="subchart-right-tools">
+              <label class="rinsig-btc-toggle" title="Показать маркеры всплесков фондов прямо на графике">
+                <input type="checkbox" id="sf-on-chart" checked />
+                <span>На графике</span>
+              </label>
+              <label class="rinsig-btc-toggle" title="Показать горизонтальные уровни крупных входов фондов">
+                <input type="checkbox" id="sf-levels" checked />
+                <span>Уровни</span>
+              </label>
+              <button type="button" class="btn-pane-close" data-close-pane="smartflow" title="Убрать Поток фондов">✕</button>
+            </div>
+          </div>
+          <div class="ind-sub-wrap" id="smartflow-wrap">
+            <div id="smartflow-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="smartflow-wrap" data-key="smartflow" data-default="145" data-min="90" data-max="420" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- ADX (14) + DI+ / DI- -->
+        <div class="subchart-card card ind-pane-hidden" id="adx-card" data-mobile-tab="chart">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">ADX (14) + DI+ / DI-</span>
+              <span class="osc-pill" id="adx-val">ADX: —</span>
+              <span class="osc-pill" id="adx-dip-val">+DI: —</span>
+              <span class="osc-pill" id="adx-dim-val">-DI: —</span>
+            </div>
+            <div class="subchart-right-tools">
+              <button type="button" class="btn-chart-alert" data-quick-alert="adx" title="Добавить пуш-уведомление на пересечение +DI / -DI" aria-label="Пуш-уведомление">
+                <svg class="ui-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              </button>
+              <button type="button" class="btn-pane-close" data-close-pane="adx" title="Убрать ADX">✕</button>
+            </div>
+          </div>
+          <div class="ind-sub-wrap" id="adx-wrap">
+            <div id="adx-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="adx-wrap" data-key="adx" data-default="135" data-min="90" data-max="420" title="Потяните вверх/вниз для изменения размера"><span></span></div>
+        </div>
+
+        <!-- Объёмная дельта (Volume Delta) -->
+        <div class="subchart-card card ind-pane-hidden" id="vdelta-card" data-mobile-tab="chart">
+          <div class="subchart-header">
+            <div class="subchart-left">
+              <span class="subchart-title">Объёмная дельта (Volume Delta)</span>
+              <span class="osc-pill" id="vdelta-val">Дельта: —</span>
+              <span class="osc-pill" id="vdelta-cum-val">Накопл. (20): —</span>
+            </div>
+            <div class="subchart-right-tools">
+              <button type="button" class="btn-pane-close" data-close-pane="vdelta" title="Убрать Объёмную дельту">✕</button>
+            </div>
+          </div>
+          <div class="ind-sub-wrap" id="vdelta-wrap">
+            <div id="vdelta-chart"></div>
+          </div>
+          <div class="resize-handle" data-target="vdelta-wrap" data-key="vdelta" data-default="135" data-min="90" data-max="420" title="Потяните вверх/вниз для изменения размера"><span></span></div>
         </div>
       </section>
 
@@ -1253,6 +1487,6 @@
     <div id="pwa-toast" class="pwa-toast hidden"></div>
   </div>
 
-  <script src="/static/app.js?v=1"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

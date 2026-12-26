@@ -1,5 +1,5 @@
 /* ProInvest Service Worker — PWA Shell + Background Web Push Notifications */
-const CACHE_NAME = "proinvest-shell-v1";
+const CACHE_NAME = "proinvest-shell-v2";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
