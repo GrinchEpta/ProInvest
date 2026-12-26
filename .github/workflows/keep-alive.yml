@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Wake / Verify ProInvest
         env:
-          TARGET_URL: ${{ vars.PROINVEST_URL || 'https://proinvest-ex0a.onrender.com' }}
+          TARGET_URL: ${{ vars.PROINVEST_URL || 'https://proinvest-bn2x.onrender.com' }}
         run: |
           echo "Pinging ${TARGET_URL}/api/health ..."
           curl -fsS --retry 2 --retry-delay 5 --max-time 60 "${TARGET_URL}/api/health"
