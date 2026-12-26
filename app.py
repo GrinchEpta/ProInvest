@@ -443,6 +443,8 @@ class ProInvestServer:
         vix_daily_c = await self.hub.fetch_benchmark_candles(eng.symbol, interval="1d", rng="6mo") if tf != "1d" else candles
         vix_sentiment = eng.analyzer.compute_vix_sentiment(vix_daily_c or candles, vix_c, fg_data)
         volume_flow = eng.analyzer.compute_volume_flow(candles)
+        smart_flow = eng.analyzer.compute_smart_flow(candles)
+        proai = eng.analyzer.compute_proai_quant(candles, structure=structure, timeline=timeline, rs_data=rs_data)
 
         return {
             "type": "snapshot",
@@ -459,6 +461,8 @@ class ProInvestServer:
             "rs_chart": rs_data,
             "vix_sentiment": vix_sentiment,
             "volume_flow": volume_flow,
+            "smart_flow": smart_flow,
+            "proai": proai,
             "timeline": timeline,
         }
 
@@ -619,8 +623,29 @@ class ProInvestServer:
                             eng.rinsig_alert_cache[tf] = (now_rs, closed_ts, rs_res)
                             rinsig_by_target[(mkt, sym, tf)] = rs_res
 
+                    proai_by_target: dict[tuple[str, str, str], dict[str, Any]] = {}
+                    for mkt, sym, tf in self.alerts.get_active_proai_targets():
+                        if tf not in TF_SECONDS:
+                            continue
+                        eng = await self.get_engine(sym, market=mkt)
+                        candles = await eng.ensure_candles(tf)
+                        if not candles or len(candles) < 65:
+                            continue
+                        st = eng.analyzer.analyze_candles(candles, float(candles[-1]["close"]))
+                        proai_by_target[(mkt, sym, tf)] = eng.analyzer.compute_proai_quant(candles, structure=st)
+
+                    adx_by_target: dict[tuple[str, str, str], dict[str, Any]] = {}
+                    for mkt, sym, tf in self.alerts.get_active_adx_targets():
+                        if tf not in TF_SECONDS:
+                            continue
+                        eng = await self.get_engine(sym, market=mkt)
+                        candles = await eng.ensure_candles(tf)
+                        if not candles or len(candles) < 35:
+                            continue
+                        adx_by_target[(mkt, sym, tf)] = eng.analyzer.compute_adx_di(candles)
+
                     triggered = await self.alerts.evaluate_and_dispatch(
-                        metrics_by_target, osc_by_target, rinsig_by_target
+                        metrics_by_target, osc_by_target, rinsig_by_target, proai_by_target, adx_by_target
                     )
                     for ev in triggered:
                         payload = fast_dumps({"type": "alert_triggered", "data": ev})

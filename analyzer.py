@@ -13,6 +13,7 @@ Computes:
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import numpy as np
@@ -823,4 +824,445 @@ class StockAnalyzer:
             "vol_ratio": last_ratio,
             "acc_days": acc_days,
             "dist_days": dist_days,
+        }
+
+    # ------------------------------------------------------------------
+    # Wilder ADX (14) + DI+ / DI- (Trend Filter & Crossover Alerts)
+    # ------------------------------------------------------------------
+    def compute_adx_di(self, candles: list[dict[str, Any]], period: int = 14) -> dict[str, Any]:
+        n = len(candles)
+        if n < period * 2 + 4:
+            return {"latest_closed_ts": 0, "adx": None, "di_plus": None, "di_minus": None, "cross_signal": None}
+
+        highs = np.array([float(c["high"]) for c in candles], dtype=np.float64)
+        lows = np.array([float(c["low"]) for c in candles], dtype=np.float64)
+        closes = np.array([float(c["close"]) for c in candles], dtype=np.float64)
+        times = [int(c["time"]) for c in candles]
+
+        tr = np.zeros(n, dtype=np.float64)
+        dm_p = np.zeros(n, dtype=np.float64)
+        dm_m = np.zeros(n, dtype=np.float64)
+        for i in range(1, n):
+            up = highs[i] - highs[i - 1]
+            dn = lows[i - 1] - lows[i]
+            dm_p[i] = up if (up > dn and up > 0) else 0.0
+            dm_m[i] = dn if (dn > up and dn > 0) else 0.0
+            tr[i] = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+
+        atr_s = float(np.sum(tr[1 : period + 1]))
+        p_s = float(np.sum(dm_p[1 : period + 1]))
+        m_s = float(np.sum(dm_m[1 : period + 1]))
+
+        di_p = np.zeros(n, dtype=np.float64)
+        di_m = np.zeros(n, dtype=np.float64)
+        dx = np.zeros(n, dtype=np.float64)
+        adx = np.zeros(n, dtype=np.float64)
+
+        for i in range(period, n):
+            if i > period:
+                atr_s = atr_s - (atr_s / period) + tr[i]
+                p_s = p_s - (p_s / period) + dm_p[i]
+                m_s = m_s - (m_s / period) + dm_m[i]
+            if atr_s > 1e-12:
+                di_p[i] = 100.0 * p_s / atr_s
+                di_m[i] = 100.0 * m_s / atr_s
+            s_di = di_p[i] + di_m[i]
+            dx[i] = (100.0 * abs(di_p[i] - di_m[i]) / s_di) if s_di > 1e-12 else 0.0
+
+        adx_start = period * 2
+        adx[adx_start] = float(np.mean(dx[period : adx_start + 1]))
+        for i in range(adx_start + 1, n):
+            adx[i] = (adx[i - 1] * (period - 1) + dx[i]) / period
+
+        closed_idx = n - 2
+        cross_sig: dict[str, Any] | None = None
+        for age in (0, 1):
+            idx = closed_idx - age
+            if idx <= adx_start:
+                continue
+            prev_diff = di_p[idx - 1] - di_m[idx - 1]
+            cur_diff = di_p[idx] - di_m[idx]
+            if prev_diff <= 0 < cur_diff:
+                cross_sig = {
+                    "time": times[idx],
+                    "side": "bull",
+                    "price": _round_px(float(closes[idx])),
+                    "adx": round(float(adx[idx]), 1),
+                    "di_plus": round(float(di_p[idx]), 1),
+                    "di_minus": round(float(di_m[idx]), 1),
+                    "bar_age": age,
+                }
+                break
+            if prev_diff >= 0 > cur_diff:
+                cross_sig = {
+                    "time": times[idx],
+                    "side": "bear",
+                    "price": _round_px(float(closes[idx])),
+                    "adx": round(float(adx[idx]), 1),
+                    "di_plus": round(float(di_p[idx]), 1),
+                    "di_minus": round(float(di_m[idx]), 1),
+                    "bar_age": age,
+                }
+                break
+
+        return {
+            "latest_closed_ts": times[closed_idx],
+            "adx": round(float(adx[-1]), 1),
+            "di_plus": round(float(di_p[-1]), 1),
+            "di_minus": round(float(di_m[-1]), 1),
+            "cross_signal": cross_sig,
+        }
+
+    # ------------------------------------------------------------------
+    # Institutional Smart Flow (Stock Adaptation of Smart Money / Whales)
+    # ------------------------------------------------------------------
+    def compute_smart_flow(self, candles: list[dict[str, Any]]) -> dict[str, Any]:
+        if not candles or len(candles) < 25:
+            return {
+                "series": [],
+                "clusters": [],
+                "levels": [],
+                "net_usd": 0.0,
+                "net_fmt": "$0",
+                "long_clusters": 0,
+                "short_clusters": 0,
+                "bias": "neutral",
+                "bias_label": "Нейтральный поток",
+            }
+
+        data = candles[-220:]
+        n = len(data)
+        vols = np.array([max(float(c.get("volume", 0.0)), 0.0) for c in data], dtype=np.float64)
+        series: list[dict[str, Any]] = []
+        clusters: list[dict[str, Any]] = []
+        long_cnt = 0
+        short_cnt = 0
+        net_recent = 0.0
+
+        for i, c in enumerate(data):
+            o = float(c["open"])
+            h = float(c["high"])
+            l = float(c["low"])
+            cl = float(c["close"])
+            v = float(vols[i])
+            t = int(c["time"])
+            rng = max(h - l, 1e-9)
+            body_ratio = abs(cl - o) / rng
+            # Close-location directional pressure [-1, +1]
+            clv = ((cl - l) - (h - cl)) / rng
+            w0 = max(0, i - 19)
+            avg_v = float(np.mean(vols[w0 : i + 1])) if i > 0 else max(v, 1.0)
+            rvol = (v / avg_v) if avg_v > 0 else 1.0
+            dollar_vol = v * cl
+            signed_usd = dollar_vol * clv
+
+            if i >= n - 30:
+                net_recent += signed_usd
+
+            series.append({
+                "time": t,
+                "value": round(signed_usd / 1e6, 2),
+                "rvol": round(rvol, 2),
+            })
+
+            if rvol >= 1.65 and dollar_vol > 0:
+                if body_ratio < 0.25 and rvol >= 1.9:
+                    side = "absorb"
+                    lbl = f"◆ Поглощение {_format_usd(dollar_vol)}"
+                elif clv >= 0.22:
+                    side = "long"
+                    long_cnt += 1
+                    lbl = f"▲ Фонды {_format_usd(dollar_vol)}"
+                elif clv <= -0.22:
+                    side = "short"
+                    short_cnt += 1
+                    lbl = f"▼ Сброс {_format_usd(dollar_vol)}"
+                else:
+                    continue
+                clusters.append({
+                    "time": t,
+                    "price": _round_px(cl),
+                    "high": _round_px(h),
+                    "low": _round_px(l),
+                    "side": side,
+                    "usd_vol": round(dollar_vol, 0),
+                    "usd_fmt": _format_usd(dollar_vol),
+                    "rvol": round(rvol, 2),
+                    "label": lbl,
+                })
+
+        # Top institutional cost-basis levels from biggest recent clusters
+        top_clusters = sorted(clusters[-28:], key=lambda x: x["usd_vol"], reverse=True)
+        levels: list[dict[str, Any]] = []
+        last_px = float(data[-1]["close"])
+        for clu in top_clusters:
+            if len(levels) >= 4:
+                break
+            if any(abs(clu["price"] - lv["price"]) / max(last_px, 1e-6) < 0.014 for lv in levels):
+                continue
+            levels.append({
+                "price": clu["price"],
+                "side": clu["side"],
+                "usd_fmt": clu["usd_fmt"],
+                "rvol": clu["rvol"],
+                "time": clu["time"],
+            })
+
+        sign = "+" if net_recent >= 0 else "-"
+        net_fmt = f"{sign}{_format_usd(abs(net_recent))}"
+        if net_recent > 0 and long_cnt >= short_cnt:
+            bias = "bull"
+            bias_label = f"Набор фондов {net_fmt}"
+        elif net_recent < 0 and short_cnt >= long_cnt:
+            bias = "bear"
+            bias_label = f"Сброс фондов {net_fmt}"
+        else:
+            bias = "neutral"
+            bias_label = f"Баланс фондов {net_fmt}"
+
+        return {
+            "series": series,
+            "clusters": clusters[-24:],
+            "levels": levels,
+            "net_usd": round(net_recent, 0),
+            "net_fmt": net_fmt,
+            "long_clusters": long_cnt,
+            "short_clusters": short_cnt,
+            "bias": bias,
+            "bias_label": bias_label,
+        }
+
+    # ------------------------------------------------------------------
+    # ✦ ProAI Quant (Multi-Factor Stock Signals + Backtest Hit-Rates + Smart SL/TP)
+    # ------------------------------------------------------------------
+    def compute_proai_quant(
+        self,
+        candles: list[dict[str, Any]],
+        structure: dict[str, Any] | None = None,
+        timeline: dict[str, Any] | None = None,
+        rs_data: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        n = len(candles)
+        if n < 65:
+            return {
+                "signals": [],
+                "stats": {"total": 0, "tp1_hits": 0, "tp1_rate": 0, "tp2_hits": 0, "tp2_rate": 0},
+                "active": None,
+                "latest_closed_ts": int(candles[-2]["time"]) if n >= 2 else 0,
+                "latest_signal": None,
+                "news_guard": "",
+            }
+
+        data = candles[-360:]
+        m = len(data)
+        closes = np.array([float(c["close"]) for c in data], dtype=np.float64)
+        highs = np.array([float(c["high"]) for c in data], dtype=np.float64)
+        lows = np.array([float(c["low"]) for c in data], dtype=np.float64)
+        vols = np.array([max(float(c.get("volume", 0.0)), 0.0) for c in data], dtype=np.float64)
+        times = [int(c["time"]) for c in data]
+
+        def _ema_arr(arr: np.ndarray, p: int) -> np.ndarray:
+            out = np.zeros_like(arr)
+            k = 2.0 / (p + 1.0)
+            out[0] = arr[0]
+            for i in range(1, len(arr)):
+                out[i] = arr[i] * k + out[i - 1] * (1.0 - k)
+            return out
+
+        ema20 = _ema_arr(closes, 20)
+        ema50 = _ema_arr(closes, 50)
+        ema12 = _ema_arr(closes, 12)
+        ema26 = _ema_arr(closes, 26)
+        macd = ema12 - ema26
+        macd_sig = _ema_arr(macd, 9)
+        macd_hist = macd - macd_sig
+
+        # ATR(14) & RSI(14)
+        tr = np.zeros(m, dtype=np.float64)
+        tr[0] = highs[0] - lows[0]
+        for i in range(1, m):
+            tr[i] = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        atr = _ema_arr(tr, 14)
+
+        delta = np.diff(closes, prepend=closes[0])
+        gains = np.where(delta > 0, delta, 0.0)
+        losses = np.where(delta < 0, -delta, 0.0)
+        avg_g = _ema_arr(gains, 14)
+        avg_l = _ema_arr(losses, 14)
+        rs_arr = np.where(avg_l > 1e-12, avg_g / np.maximum(avg_l, 1e-12), 100.0)
+        rsi = 100.0 - (100.0 / (1.0 + rs_arr))
+
+        zones = (structure or {}).get("zones") or []
+        rs_spread = float((rs_data or {}).get("spread_pct") or 0.0)
+
+        # Check upcoming high-impact stock/macro catalyst within 36h
+        now_ts = int(time.time())
+        news_guard = ""
+        for ev in (timeline or {}).get("upcoming") or []:
+            dt_sec = int(ev.get("time") or 0) - now_ts
+            if 0 <= dt_sec <= 36 * 3600 and ev.get("kind") in ("earnings", "fomc", "cpi", "nfp"):
+                news_guard = f"Осторожно: скоро {ev.get('short_label') or ev.get('title')}"
+                break
+
+        signals: list[dict[str, Any]] = []
+        last_sig_idx = -10
+        closed_end = m - 1  # exclude currently forming last bar from signal creation
+
+        for i in range(52, closed_end):
+            if i - last_sig_idx < 7:
+                continue
+            cl = float(closes[i])
+            a_val = max(float(atr[i]), cl * 0.005)
+            w0 = max(0, i - 19)
+            avg_v = float(np.mean(vols[w0 : i + 1])) if i > 0 else max(float(vols[i]), 1.0)
+            rvol = (float(vols[i]) / avg_v) if avg_v > 0 else 1.0
+
+            # Long confluence
+            l_score = 4.6
+            l_factors: list[str] = []
+            if ema20[i] > ema50[i] and cl >= ema20[i] * 0.992:
+                l_score += 1.2
+                l_factors.append("Тренд EMA20>EMA50")
+            if rsi[i - 1] < 44 and rsi[i] > rsi[i - 1] + 1.5:
+                l_score += 1.1
+                l_factors.append("Разворот RSI ↑")
+            elif 45 <= rsi[i] <= 62 and rsi[i] > rsi[i - 1]:
+                l_score += 0.7
+                l_factors.append("Импульс RSI ↑")
+            if macd_hist[i] > macd_hist[i - 1] and macd_hist[i - 1] <= macd_hist[i - 2]:
+                l_score += 1.1
+                l_factors.append("Перелом MACD ↑")
+            if rvol >= 1.15 and closes[i] > float(data[i]["open"]):
+                l_score += 0.9
+                l_factors.append(f"Объём {rvol:.1f}×")
+            near_sup = any(z.get("type") == "support" and float(z["low"]) * 0.99 <= cl <= float(z["high"]) * 1.025 for z in zones)
+            if near_sup:
+                l_score += 0.9
+                l_factors.append("От зоны S/R")
+            if rs_spread > 2.0:
+                l_score += 0.4
+                l_factors.append("RS сильнее индекса")
+
+            # Short confluence
+            s_score = 4.6
+            s_factors: list[str] = []
+            if ema20[i] < ema50[i] and cl <= ema20[i] * 1.008:
+                s_score += 1.2
+                s_factors.append("Тренд EMA20<EMA50")
+            if rsi[i - 1] > 58 and rsi[i] < rsi[i - 1] - 1.5:
+                s_score += 1.1
+                s_factors.append("Разворот RSI ↓")
+            elif 38 <= rsi[i] <= 55 and rsi[i] < rsi[i - 1]:
+                s_score += 0.7
+                s_factors.append("Импульс RSI ↓")
+            if macd_hist[i] < macd_hist[i - 1] and macd_hist[i - 1] >= macd_hist[i - 2]:
+                s_score += 1.1
+                s_factors.append("Перелом MACD ↓")
+            if rvol >= 1.15 and closes[i] < float(data[i]["open"]):
+                s_score += 0.9
+                s_factors.append(f"Объём {rvol:.1f}×")
+            near_res = any(z.get("type") == "resistance" and float(z["low"]) * 0.975 <= cl <= float(z["high"]) * 1.01 for z in zones)
+            if near_res:
+                s_score += 0.9
+                s_factors.append("От зоны сопротивления")
+            if rs_spread < -2.0:
+                s_score += 0.4
+                s_factors.append("RS слабее индекса")
+
+            side = ""
+            score = 0.0
+            factors: list[str] = []
+            if l_score >= 6.8 and l_score >= s_score + 0.6 and len(l_factors) >= 3:
+                side, score, factors = "long", min(9.6, round(l_score, 1)), l_factors
+            elif s_score >= 6.8 and s_score >= l_score + 0.6 and len(s_factors) >= 3:
+                side, score, factors = "short", min(9.6, round(s_score, 1)), s_factors
+            else:
+                continue
+
+            # Structural Smart SL / TP (behind swing/S/R + ATR buffer)
+            sw_low = float(np.min(lows[max(0, i - 8) : i + 1]))
+            sw_high = float(np.max(highs[max(0, i - 8) : i + 1]))
+            if side == "long":
+                sup_below = [float(z["low"]) for z in zones if z.get("type") == "support" and float(z["low"]) < cl and (cl - float(z["low"])) <= a_val * 3.2]
+                anchor = min(sup_below) if sup_below else sw_low
+                sl = min(anchor - a_val * 0.35, cl - a_val * 1.35)
+                risk = max(cl - sl, a_val * 1.1)
+                tp1 = cl + risk * 1.65
+                tp2 = cl + risk * 2.85
+                sl_reason = "за зоной S/R + ATR" if sup_below else "за свингом + ATR"
+            else:
+                res_above = [float(z["high"]) for z in zones if z.get("type") == "resistance" and float(z["high"]) > cl and (float(z["high"]) - cl) <= a_val * 3.2]
+                anchor = max(res_above) if res_above else sw_high
+                sl = max(anchor + a_val * 0.35, cl + a_val * 1.35)
+                risk = max(sl - cl, a_val * 1.1)
+                tp1 = cl - risk * 1.65
+                tp2 = cl - risk * 2.85
+                sl_reason = "за зоной S/R + ATR" if res_above else "за свингом + ATR"
+
+            grade = "A++" if score >= 8.2 else ("A+" if score >= 7.5 else "A")
+            # Forward backtest check on subsequent bars
+            tp1_hit = False
+            tp2_hit = False
+            sl_hit = False
+            for j in range(i + 1, min(m, i + 26)):
+                if side == "long":
+                    if lows[j] <= sl and not tp1_hit:
+                        sl_hit = True
+                        break
+                    if highs[j] >= tp1:
+                        tp1_hit = True
+                    if highs[j] >= tp2:
+                        tp2_hit = True
+                        break
+                else:
+                    if highs[j] >= sl and not tp1_hit:
+                        sl_hit = True
+                        break
+                    if lows[j] <= tp1:
+                        tp1_hit = True
+                    if lows[j] <= tp2:
+                        tp2_hit = True
+                        break
+
+            signals.append({
+                "time": times[i],
+                "bar_age": (closed_end - 1) - i,
+                "side": side,
+                "price": _round_px(cl),
+                "score": score,
+                "confidence": int(round(min(96.0, max(55.0, score * 10.0)))),
+                "grade": grade,
+                "sl": _round_px(sl),
+                "tp1": _round_px(tp1),
+                "tp2": _round_px(tp2),
+                "sl_pct": round((sl - cl) / max(cl, 1e-9) * 100.0, 2),
+                "tp1_pct": round((tp1 - cl) / max(cl, 1e-9) * 100.0, 2),
+                "tp2_pct": round((tp2 - cl) / max(cl, 1e-9) * 100.0, 2),
+                "sl_reason": sl_reason,
+                "factors": factors[:4],
+                "tp1_hit": tp1_hit,
+                "tp2_hit": tp2_hit,
+                "sl_hit": sl_hit,
+            })
+            last_sig_idx = i
+
+        eval_sigs = [s for s in signals if s["bar_age"] >= 2]
+        tot = len(eval_sigs)
+        t1 = sum(1 for s in eval_sigs if s["tp1_hit"])
+        t2 = sum(1 for s in eval_sigs if s["tp2_hit"])
+        active = signals[-1] if signals else None
+
+        return {
+            "signals": signals[-24:],
+            "stats": {
+                "total": tot,
+                "tp1_hits": t1,
+                "tp1_rate": int(round(t1 / tot * 100.0)) if tot else 0,
+                "tp2_hits": t2,
+                "tp2_rate": int(round(t2 / tot * 100.0)) if tot else 0,
+            },
+            "active": active,
+            "latest_closed_ts": times[closed_end - 1] if closed_end > 0 else 0,
+            "latest_signal": active if (active and active["bar_age"] <= 1) else None,
+            "news_guard": news_guard,
         }

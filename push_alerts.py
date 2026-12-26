@@ -33,14 +33,20 @@ from market_client import is_index_symbol, normalize_market, normalize_ticker
 
 logger = logging.getLogger("push_alerts")
 
-VALID_CHARTS = {"price", "rinsignal", "rsi", "cci", "vix"}
-VALID_CONDITIONS = {"above", "below", "cross", "signal_both", "signal_long", "signal_short", "signal_div"}
+VALID_CHARTS = {"price", "rinsignal", "proai", "adx", "rsi", "cci", "vix"}
+VALID_CONDITIONS = {
+    "above", "below", "cross",
+    "signal_both", "signal_long", "signal_short", "signal_div",
+    "di_both", "di_bull", "di_bear",
+}
 MAX_ALERTS_PER_CLIENT = 100
 REPEAT_COOLDOWN_SEC = 60.0
 
 CHART_LABELS_RU = {
     "price": "Цена",
     "rinsignal": "★ RinSignal Pro",
+    "proai": "✦ ProAI Quant",
+    "adx": "ADX (14) +DI/-DI",
     "rsi": "RSI (14)",
     "cci": "CCI (20)",
     "vix": "Индекс страха VIX",
@@ -290,10 +296,24 @@ class AlertManager:
         chart = str(raw.get("chart") or "price").strip().lower()
         if chart not in VALID_CHARTS:
             return None
-        cond = str(raw.get("condition") or ("signal_both" if chart == "rinsignal" else "cross")).strip().lower()
+        cond = str(raw.get("condition") or (
+            "signal_both" if chart in ("rinsignal", "proai") else ("di_both" if chart == "adx" else "cross")
+        )).strip().lower()
         if chart == "rinsignal":
             if cond not in ("signal_both", "signal_long", "signal_short", "signal_div"):
                 cond = "signal_both"
+            target = 0.0
+        elif chart == "proai":
+            if cond not in ("signal_both", "signal_long", "signal_short"):
+                cond = "signal_both"
+            try:
+                target = float(raw.get("target") or 7.5)
+            except (TypeError, ValueError):
+                target = 7.5
+            target = max(6.8, min(9.0, target))
+        elif chart == "adx":
+            if cond not in ("di_both", "di_bull", "di_bear"):
+                cond = "di_both"
             target = 0.0
         else:
             if cond not in ("above", "below", "cross"):
@@ -317,7 +337,7 @@ class AlertManager:
             "tf": tf,
             "condition": cond,
             "target": target,
-            "repeat": bool(raw.get("repeat", chart == "rinsignal")),
+            "repeat": bool(raw.get("repeat", chart in ("rinsignal", "proai", "adx"))),
             "note": note,
             "active": bool(raw.get("active", True)),
             "triggered_count": int(raw.get("triggered_count", 0) or 0),
@@ -411,6 +431,22 @@ class AlertManager:
                     pairs.add((_norm_mkt(al.get("market")), _norm_sym(al.get("symbol") or "NVDA"), al.get("tf") or "1d"))
         return pairs
 
+    def get_active_proai_targets(self) -> set[tuple[str, str, str]]:
+        pairs: set[tuple[str, str, str]] = set()
+        for entry in self.clients.values():
+            for al in entry.get("alerts", []):
+                if al.get("active") and al.get("chart") == "proai":
+                    pairs.add((_norm_mkt(al.get("market")), _norm_sym(al.get("symbol") or "NVDA"), al.get("tf") or "1d"))
+        return pairs
+
+    def get_active_adx_targets(self) -> set[tuple[str, str, str]]:
+        pairs: set[tuple[str, str, str]] = set()
+        for entry in self.clients.values():
+            for al in entry.get("alerts", []):
+                if al.get("active") and al.get("chart") == "adx":
+                    pairs.add((_norm_mkt(al.get("market")), _norm_sym(al.get("symbol") or "NVDA"), al.get("tf") or "1d"))
+        return pairs
+
     def has_active_alerts(self) -> bool:
         return any(al.get("active") for entry in self.clients.values() for al in entry.get("alerts", []))
 
@@ -448,11 +484,15 @@ class AlertManager:
         metrics: dict[tuple[str, str], dict[str, float]],
         osc_metrics: dict[tuple[str, str, str], dict[str, float]],
         rinsig_metrics: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+        proai_metrics: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+        adx_metrics: dict[tuple[str, str, str], dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         if not self.clients:
             return []
 
         rinsig_metrics = rinsig_metrics or {}
+        proai_metrics = proai_metrics or {}
+        adx_metrics = adx_metrics or {}
         now = time.time()
         triggered_events: list[dict[str, Any]] = []
         dirty = False
@@ -549,6 +589,121 @@ class AlertManager:
                             "tag": f"pi-rinsig-{sym}-{tf}-{sig_ts}",
                             "alertId": aid,
                             "url": "/",
+                        }
+                        for sub in subs:
+                            push_jobs.append((cid, sub, push_payload))
+                    continue
+
+                if chart == "proai":
+                    tf = al.get("tf") or "1d"
+                    ai_info = proai_metrics.get((mkt, sym, tf))
+                    if not ai_info or not ai_info.get("latest_closed_ts"):
+                        continue
+                    latest_closed_ts = int(ai_info["latest_closed_ts"])
+                    last_bar_ts = int(al.get("last_signal_bar_ts") or 0)
+                    if last_bar_ts == 0:
+                        al["last_signal_bar_ts"] = latest_closed_ts
+                        dirty = True
+                        continue
+                    sig = ai_info.get("latest_signal")
+                    if not sig:
+                        continue
+                    sig_ts = int(sig.get("time") or 0)
+                    if sig_ts <= last_bar_ts:
+                        continue
+                    cond = al.get("condition") or "signal_both"
+                    side = sig.get("side")
+                    min_score = float(al.get("target") or 7.5)
+                    score = float(sig.get("score") or 0.0)
+                    matched = (
+                        score >= min_score
+                        and (
+                            cond == "signal_both"
+                            or (cond == "signal_long" and side == "long")
+                            or (cond == "signal_short" and side == "short")
+                        )
+                    )
+                    al["last_signal_bar_ts"] = sig_ts
+                    dirty = True
+                    if not matched:
+                        continue
+                    al["triggered_count"] = int(al.get("triggered_count", 0)) + 1
+                    al["last_triggered_ts"] = now
+                    if not al.get("repeat", True):
+                        al["active"] = False
+                    side_icon = "🟢 ЛОНГ" if side == "long" else "🔴 ШОРТ"
+                    price_str = _format_px(float(sig["price"]), is_index=is_index_symbol(sym))
+                    sl_str = _format_px(float(sig["sl"]), is_index=is_index_symbol(sym))
+                    tp1_str = _format_px(float(sig["tp1"]), is_index=is_index_symbol(sym))
+                    note_part = f" • {al['note']}" if al.get("note") else ""
+                    title = f"✦ ProAI {sig.get('grade', 'A+')} {side_icon} • {sym} ({tf})"
+                    body = f"Вход @ {price_str} ({score}/10) • SL {sl_str} • TP1 {tp1_str}{note_part}"
+                    ev = {
+                        "client_id": cid, "alert_id": aid, "market": mkt, "symbol": sym,
+                        "chart": chart, "tf": tf, "target": min_score, "value": float(sig["price"]),
+                        "condition": cond, "side": side, "note": al.get("note", ""),
+                        "active": al["active"], "triggered_count": al["triggered_count"],
+                        "triggered_at": int(now), "title": title, "body": body,
+                    }
+                    triggered_events.append(ev)
+                    if subs:
+                        push_payload = {
+                            "title": title, "body": body,
+                            "tag": f"pi-proai-{sym}-{tf}-{sig_ts}", "alertId": aid, "url": "/",
+                        }
+                        for sub in subs:
+                            push_jobs.append((cid, sub, push_payload))
+                    continue
+
+                if chart == "adx":
+                    tf = al.get("tf") or "1d"
+                    adx_info = adx_metrics.get((mkt, sym, tf))
+                    if not adx_info or not adx_info.get("latest_closed_ts"):
+                        continue
+                    latest_closed_ts = int(adx_info["latest_closed_ts"])
+                    last_bar_ts = int(al.get("last_signal_bar_ts") or 0)
+                    if last_bar_ts == 0:
+                        al["last_signal_bar_ts"] = latest_closed_ts
+                        dirty = True
+                        continue
+                    csig = adx_info.get("cross_signal")
+                    if not csig:
+                        continue
+                    sig_ts = int(csig.get("time") or 0)
+                    if sig_ts <= last_bar_ts:
+                        continue
+                    cond = al.get("condition") or "di_both"
+                    side = csig.get("side")
+                    matched = (
+                        cond == "di_both"
+                        or (cond == "di_bull" and side == "bull")
+                        or (cond == "di_bear" and side == "bear")
+                    )
+                    al["last_signal_bar_ts"] = sig_ts
+                    dirty = True
+                    if not matched:
+                        continue
+                    al["triggered_count"] = int(al.get("triggered_count", 0)) + 1
+                    al["last_triggered_ts"] = now
+                    if not al.get("repeat", True):
+                        al["active"] = False
+                    dir_lbl = "🟢 +DI > -DI (Бычий)" if side == "bull" else "🔴 -DI > +DI (Медвежий)"
+                    price_str = _format_px(float(csig["price"]), is_index=is_index_symbol(sym))
+                    note_part = f" • {al['note']}" if al.get("note") else ""
+                    title = f"ADX (14) {dir_lbl} • {sym} ({tf})"
+                    body = f"Пересечение @ {price_str} • ADX: {csig['adx']} (+DI {csig['di_plus']} / -DI {csig['di_minus']}){note_part}"
+                    ev = {
+                        "client_id": cid, "alert_id": aid, "market": mkt, "symbol": sym,
+                        "chart": chart, "tf": tf, "target": 0.0, "value": float(csig["adx"]),
+                        "condition": cond, "side": side, "note": al.get("note", ""),
+                        "active": al["active"], "triggered_count": al["triggered_count"],
+                        "triggered_at": int(now), "title": title, "body": body,
+                    }
+                    triggered_events.append(ev)
+                    if subs:
+                        push_payload = {
+                            "title": title, "body": body,
+                            "tag": f"pi-adx-{sym}-{tf}-{sig_ts}", "alertId": aid, "url": "/",
                         }
                         for sub in subs:
                             push_jobs.append((cid, sub, push_payload))
