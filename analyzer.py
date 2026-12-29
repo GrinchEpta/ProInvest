@@ -1020,6 +1020,14 @@ class StockAnalyzer:
             bias = "neutral"
             bias_label = f"Баланс фондов {net_fmt}"
 
+        latest_closed_ts = int(data[-2]["time"]) if len(data) >= 2 else 0
+        latest_spike = None
+        if latest_closed_ts and clusters:
+            for clu in reversed(clusters):
+                if clu["time"] == latest_closed_ts and clu["rvol"] >= 1.8:
+                    latest_spike = clu
+                    break
+
         return {
             "series": series,
             "clusters": clusters[-24:],
@@ -1030,6 +1038,8 @@ class StockAnalyzer:
             "short_clusters": short_cnt,
             "bias": bias,
             "bias_label": bias_label,
+            "latest_closed_ts": latest_closed_ts,
+            "latest_spike": latest_spike,
         }
 
     # ------------------------------------------------------------------
@@ -1265,4 +1275,128 @@ class StockAnalyzer:
             "latest_closed_ts": times[closed_end - 1] if closed_end > 0 else 0,
             "latest_signal": active if (active and active["bar_age"] <= 1) else None,
             "news_guard": news_guard,
+        }
+
+    # ------------------------------------------------------------------
+    # Trend Ribbon Pro (6-Factor Multi-Dependency Trend Strength Engine)
+    # ------------------------------------------------------------------
+    def compute_trend_ribbon_pro(
+        self,
+        candles: list[dict[str, Any]],
+        rs_data: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """6-factor trend strength score [-100..+100] for server alerts & diagnostics."""
+        n = len(candles)
+        if n < 95:
+            return {"latest_closed_ts": 0, "score": 0, "prev_score": 0, "regime": "flat", "adx": 0.0, "price": 0.0}
+
+        data = candles[-260:]
+        m = len(data)
+        closes = np.array([float(c["close"]) for c in data], dtype=np.float64)
+        highs = np.array([float(c["high"]) for c in data], dtype=np.float64)
+        lows = np.array([float(c["low"]) for c in data], dtype=np.float64)
+        vols = np.array([max(float(c.get("volume", 0.0)), 0.0) for c in data], dtype=np.float64)
+        times = [int(c["time"]) for c in data]
+
+        def _ema(arr: np.ndarray, p: int) -> np.ndarray:
+            out = np.zeros_like(arr)
+            k = 2.0 / (p + 1.0)
+            out[0] = arr[0]
+            for i in range(1, len(arr)):
+                out[i] = arr[i] * k + out[i - 1] * (1.0 - k)
+            return out
+
+        emas = [_ema(closes, p) for p in (8, 13, 21, 34, 55, 89)]
+        macd_h = (_ema(closes, 12) - _ema(closes, 26)) - _ema(_ema(closes, 12) - _ema(closes, 26), 9)
+        delta = np.diff(closes, prepend=closes[0])
+        avg_g = _ema(np.where(delta > 0, delta, 0.0), 14)
+        avg_l = _ema(np.where(delta < 0, -delta, 0.0), 14)
+        rsi = 100.0 - (100.0 / (1.0 + np.where(avg_l > 1e-12, avg_g / np.maximum(avg_l, 1e-12), 100.0)))
+
+        tr = np.zeros(m, dtype=np.float64)
+        dm_p = np.zeros(m, dtype=np.float64)
+        dm_m = np.zeros(m, dtype=np.float64)
+        tr[0] = highs[0] - lows[0]
+        for i in range(1, m):
+            up, dn = highs[i] - highs[i - 1], lows[i - 1] - lows[i]
+            dm_p[i] = up if (up > dn and up > 0) else 0.0
+            dm_m[i] = dn if (dn > up and dn > 0) else 0.0
+            tr[i] = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        atr = _ema(tr, 14)
+        p_sm = _ema(dm_p, 14)
+        m_sm = _ema(dm_m, 14)
+        di_p = np.where(atr > 1e-12, 100.0 * p_sm / np.maximum(atr, 1e-12), 0.0)
+        di_m = np.where(atr > 1e-12, 100.0 * m_sm / np.maximum(atr, 1e-12), 0.0)
+        dx = np.where((di_p + di_m) > 1e-12, 100.0 * np.abs(di_p - di_m) / np.maximum(di_p + di_m, 1e-12), 0.0)
+        adx = _ema(dx, 14)
+        rs_spread = float((rs_data or {}).get("spread_pct") or 0.0)
+
+        def _score_at(i: int) -> float:
+            # 1. EMA fan order + spread + slope
+            order_hits = sum((1 if emas[k][i] > emas[k + 1][i] else -1) for k in range(5)) / 5.0
+            spread_norm = _clamp((emas[0][i] - emas[4][i]) / max(atr[i] * 2.5, 1e-9), -1.0, 1.0)
+            slope_norm = _clamp((emas[2][i] - emas[2][max(0, i - 4)]) / max(atr[i] * 1.2, 1e-9), -1.0, 1.0)
+            f_ema = (order_hits * 0.55 + spread_norm * 0.25 + slope_norm * 0.20) * 28.0
+
+            # 2. ADX / DI directional strength
+            di_sum = di_p[i] + di_m[i]
+            di_bias = ((di_p[i] - di_m[i]) / di_sum) if di_sum > 1e-9 else 0.0
+            f_adx = di_bias * min(1.0, adx[i] / 28.0) * 22.0
+
+            # 3. Swing structure (HH/HL vs LH/LL)
+            if i >= 24:
+                h_cur, l_cur = float(np.max(highs[i - 11 : i + 1])), float(np.min(lows[i - 11 : i + 1]))
+                h_prv, l_prv = float(np.max(highs[i - 23 : i - 11])), float(np.min(lows[i - 23 : i - 11]))
+                st_v = (1.0 if h_cur > h_prv else -1.0) + (1.0 if l_cur > l_prv else -1.0)
+                f_struct = (st_v / 2.0) * 16.0
+            else:
+                f_struct = 0.0
+
+            # 4. Momentum (RSI + MACD)
+            rsi_s = _clamp((rsi[i] - 50.0) / 20.0, -1.0, 1.0)
+            mh_s = 1.0 if (macd_h[i] > 0 and macd_h[i] >= macd_h[i - 1]) else (-1.0 if (macd_h[i] < 0 and macd_h[i] <= macd_h[i - 1]) else (0.4 if macd_h[i] > 0 else -0.4))
+            f_mom = (rsi_s * 0.55 + mh_s * 0.45) * 14.0
+
+            # 5. Volume Delta pressure (5 bars)
+            w0 = max(0, i - 4)
+            v_num = 0.0
+            v_den = 0.0
+            for j in range(w0, i + 1):
+                rng = max(highs[j] - lows[j], 1e-9)
+                clv = ((closes[j] - lows[j]) - (highs[j] - closes[j])) / rng
+                v_num += clv * vols[j]
+                v_den += vols[j]
+            f_vol = (_clamp(v_num / v_den, -1.0, 1.0) if v_den > 0 else 0.0) * 10.0
+
+            # 6. RS vs Index + 20-bar institutional flow
+            rs_s = _clamp(rs_spread / 12.0, -1.0, 1.0)
+            f_rs = rs_s * 10.0
+
+            raw = f_ema + f_adx + f_struct + f_mom + f_vol + f_rs
+            # Non-gradient ADX gate: low ADX dampens false trend extremes
+            if adx[i] < 16.0:
+                raw *= 0.48
+            elif adx[i] < 20.0:
+                raw *= 0.72
+            elif adx[i] >= 28.0:
+                raw *= 1.12
+            return round(_clamp(raw, -100.0, 100.0), 1)
+
+        idx = m - 2
+        sc = _score_at(idx)
+        prev_sc = _score_at(idx - 1)
+        regime = (
+            "strong_bull" if sc >= 62 else
+            "weak_bull" if sc >= 22 else
+            "strong_bear" if sc <= -62 else
+            "weak_bear" if sc <= -22 else
+            "flat"
+        )
+        return {
+            "latest_closed_ts": times[idx],
+            "score": sc,
+            "prev_score": prev_sc,
+            "regime": regime,
+            "adx": round(float(adx[idx]), 1),
+            "price": _round_px(float(closes[idx])),
         }

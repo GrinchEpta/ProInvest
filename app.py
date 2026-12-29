@@ -644,8 +644,29 @@ class ProInvestServer:
                             continue
                         adx_by_target[(mkt, sym, tf)] = eng.analyzer.compute_adx_di(candles)
 
+                    ribbon_by_target: dict[tuple[str, str, str], dict[str, Any]] = {}
+                    for mkt, sym, tf in self.alerts.get_active_ribbon_targets():
+                        if tf not in TF_SECONDS:
+                            continue
+                        eng = await self.get_engine(sym, market=mkt)
+                        candles = await eng.ensure_candles(tf)
+                        if not candles or len(candles) < 95:
+                            continue
+                        ribbon_by_target[(mkt, sym, tf)] = eng.analyzer.compute_trend_ribbon_pro(candles)
+
+                    smartflow_by_target: dict[tuple[str, str, str], dict[str, Any]] = {}
+                    for mkt, sym, tf in self.alerts.get_active_smartflow_targets():
+                        if tf not in TF_SECONDS:
+                            continue
+                        eng = await self.get_engine(sym, market=mkt)
+                        candles = await eng.ensure_candles(tf)
+                        if not candles or len(candles) < 25:
+                            continue
+                        smartflow_by_target[(mkt, sym, tf)] = eng.analyzer.compute_smart_flow(candles)
+
                     triggered = await self.alerts.evaluate_and_dispatch(
-                        metrics_by_target, osc_by_target, rinsig_by_target, proai_by_target, adx_by_target
+                        metrics_by_target, osc_by_target, rinsig_by_target, proai_by_target, adx_by_target,
+                        ribbon_by_target, smartflow_by_target,
                     )
                     for ev in triggered:
                         payload = fast_dumps({"type": "alert_triggered", "data": ev})

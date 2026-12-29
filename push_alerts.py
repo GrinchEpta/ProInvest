@@ -33,11 +33,13 @@ from market_client import is_index_symbol, normalize_market, normalize_ticker
 
 logger = logging.getLogger("push_alerts")
 
-VALID_CHARTS = {"price", "rinsignal", "proai", "adx", "rsi", "cci", "vix"}
+VALID_CHARTS = {"price", "rinsignal", "ribbon", "smartflow", "proai", "adx", "rsi", "cci", "vix"}
 VALID_CONDITIONS = {
     "above", "below", "cross",
     "signal_both", "signal_long", "signal_short", "signal_div",
     "di_both", "di_bull", "di_bear",
+    "trend_flip", "trend_strong_bull", "trend_strong_bear",
+    "flow_both", "flow_buy", "flow_sell",
 }
 MAX_ALERTS_PER_CLIENT = 100
 REPEAT_COOLDOWN_SEC = 60.0
@@ -45,6 +47,8 @@ REPEAT_COOLDOWN_SEC = 60.0
 CHART_LABELS_RU = {
     "price": "Цена",
     "rinsignal": "★ RinSignal Pro",
+    "ribbon": "Trend Ribbon Pro",
+    "smartflow": "🏛 Сделки юрлиц / Китов",
     "proai": "✦ ProAI Quant",
     "adx": "ADX (14) +DI/-DI",
     "rsi": "RSI (14)",
@@ -315,6 +319,14 @@ class AlertManager:
             if cond not in ("di_both", "di_bull", "di_bear"):
                 cond = "di_both"
             target = 0.0
+        elif chart == "ribbon":
+            if cond not in ("trend_flip", "trend_strong_bull", "trend_strong_bear"):
+                cond = "trend_flip"
+            target = 0.0
+        elif chart == "smartflow":
+            if cond not in ("flow_both", "flow_buy", "flow_sell"):
+                cond = "flow_both"
+            target = 0.0
         else:
             if cond not in ("above", "below", "cross"):
                 cond = "cross"
@@ -337,7 +349,7 @@ class AlertManager:
             "tf": tf,
             "condition": cond,
             "target": target,
-            "repeat": bool(raw.get("repeat", chart in ("rinsignal", "proai", "adx"))),
+            "repeat": bool(raw.get("repeat", chart in ("rinsignal", "proai", "adx", "ribbon", "smartflow"))),
             "note": note,
             "active": bool(raw.get("active", True)),
             "triggered_count": int(raw.get("triggered_count", 0) or 0),
@@ -447,6 +459,22 @@ class AlertManager:
                     pairs.add((_norm_mkt(al.get("market")), _norm_sym(al.get("symbol") or "NVDA"), al.get("tf") or "1d"))
         return pairs
 
+    def get_active_ribbon_targets(self) -> set[tuple[str, str, str]]:
+        pairs: set[tuple[str, str, str]] = set()
+        for entry in self.clients.values():
+            for al in entry.get("alerts", []):
+                if al.get("active") and al.get("chart") == "ribbon":
+                    pairs.add((_norm_mkt(al.get("market")), _norm_sym(al.get("symbol") or "NVDA"), al.get("tf") or "1d"))
+        return pairs
+
+    def get_active_smartflow_targets(self) -> set[tuple[str, str, str]]:
+        pairs: set[tuple[str, str, str]] = set()
+        for entry in self.clients.values():
+            for al in entry.get("alerts", []):
+                if al.get("active") and al.get("chart") == "smartflow":
+                    pairs.add((_norm_mkt(al.get("market")), _norm_sym(al.get("symbol") or "NVDA"), al.get("tf") or "1d"))
+        return pairs
+
     def has_active_alerts(self) -> bool:
         return any(al.get("active") for entry in self.clients.values() for al in entry.get("alerts", []))
 
@@ -486,6 +514,8 @@ class AlertManager:
         rinsig_metrics: dict[tuple[str, str, str], dict[str, Any]] | None = None,
         proai_metrics: dict[tuple[str, str, str], dict[str, Any]] | None = None,
         adx_metrics: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+        ribbon_metrics: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+        smartflow_metrics: dict[tuple[str, str, str], dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         if not self.clients:
             return []
@@ -493,6 +523,8 @@ class AlertManager:
         rinsig_metrics = rinsig_metrics or {}
         proai_metrics = proai_metrics or {}
         adx_metrics = adx_metrics or {}
+        ribbon_metrics = ribbon_metrics or {}
+        smartflow_metrics = smartflow_metrics or {}
         now = time.time()
         triggered_events: list[dict[str, Any]] = []
         dirty = False
@@ -707,6 +739,99 @@ class AlertManager:
                         }
                         for sub in subs:
                             push_jobs.append((cid, sub, push_payload))
+                    continue
+
+                if chart == "ribbon":
+                    tf = al.get("tf") or "1d"
+                    rb_info = ribbon_metrics.get((mkt, sym, tf))
+                    if not rb_info or not rb_info.get("latest_closed_ts"):
+                        continue
+                    latest_closed_ts = int(rb_info["latest_closed_ts"])
+                    last_bar_ts = int(al.get("last_signal_bar_ts") or 0)
+                    if last_bar_ts == 0:
+                        al["last_signal_bar_ts"] = latest_closed_ts
+                        dirty = True
+                        continue
+                    if latest_closed_ts <= last_bar_ts:
+                        continue
+                    sc = float(rb_info.get("score") or 0.0)
+                    prev_sc = float(rb_info.get("prev_score") or 0.0)
+                    cond = al.get("condition") or "trend_flip"
+                    matched = (
+                        (cond == "trend_strong_bull" and sc >= 62.0 and prev_sc < 62.0)
+                        or (cond == "trend_strong_bear" and sc <= -62.0 and prev_sc > -62.0)
+                        or (cond == "trend_flip" and ((prev_sc < 22.0 <= sc) or (prev_sc > -22.0 >= sc)))
+                    )
+                    al["last_signal_bar_ts"] = latest_closed_ts
+                    dirty = True
+                    if not matched:
+                        continue
+                    al["triggered_count"] = int(al.get("triggered_count", 0)) + 1
+                    al["last_triggered_ts"] = now
+                    if not al.get("repeat", True):
+                        al["active"] = False
+                    dir_lbl = "🔵 Сильный рост" if sc >= 62 else ("🩵 Восходящий" if sc > 0 else ("🔴 Сильное падение" if sc <= -62 else "🩷 Нисходящий"))
+                    price_str = _format_px(float(rb_info.get("price") or 0.0), is_index=is_index_symbol(sym))
+                    note_part = f" • {al['note']}" if al.get("note") else ""
+                    title = f"Trend Ribbon Pro • {sym} ({tf}) — {dir_lbl}"
+                    body = f"Сила тренда: {sc:+.0f}% (ADX {rb_info.get('adx', 0)}) @ {price_str}{note_part}"
+                    ev = {
+                        "client_id": cid, "alert_id": aid, "market": mkt, "symbol": sym,
+                        "chart": chart, "tf": tf, "target": 0.0, "value": sc,
+                        "condition": cond, "note": al.get("note", ""),
+                        "active": al["active"], "triggered_count": al["triggered_count"],
+                        "triggered_at": int(now), "title": title, "body": body,
+                    }
+                    triggered_events.append(ev)
+                    if subs:
+                        for sub in subs:
+                            push_jobs.append((cid, sub, {"title": title, "body": body, "tag": f"pi-rb-{sym}-{tf}-{latest_closed_ts}", "alertId": aid, "url": "/"}))
+                    continue
+
+                if chart == "smartflow":
+                    tf = al.get("tf") or "1d"
+                    sf_info = smartflow_metrics.get((mkt, sym, tf))
+                    if not sf_info or not sf_info.get("latest_closed_ts"):
+                        continue
+                    latest_closed_ts = int(sf_info["latest_closed_ts"])
+                    last_bar_ts = int(al.get("last_signal_bar_ts") or 0)
+                    if last_bar_ts == 0:
+                        al["last_signal_bar_ts"] = latest_closed_ts
+                        dirty = True
+                        continue
+                    spike = sf_info.get("latest_spike")
+                    if not spike or int(spike.get("time") or 0) <= last_bar_ts:
+                        continue
+                    cond = al.get("condition") or "flow_both"
+                    side = spike.get("side")
+                    matched = (
+                        cond == "flow_both"
+                        or (cond == "flow_buy" and side == "long")
+                        or (cond == "flow_sell" and side == "short")
+                    )
+                    al["last_signal_bar_ts"] = int(spike["time"])
+                    dirty = True
+                    if not matched:
+                        continue
+                    al["triggered_count"] = int(al.get("triggered_count", 0)) + 1
+                    al["last_triggered_ts"] = now
+                    if not al.get("repeat", True):
+                        al["active"] = False
+                    price_str = _format_px(float(spike.get("price") or 0.0), is_index=is_index_symbol(sym))
+                    note_part = f" • {al['note']}" if al.get("note") else ""
+                    title = f"🏛 Сделки юрлиц • {sym} ({tf})"
+                    body = f"{spike.get('label', 'Всплеск')} ({spike.get('rvol', 0)}× объём) @ {price_str}{note_part}"
+                    ev = {
+                        "client_id": cid, "alert_id": aid, "market": mkt, "symbol": sym,
+                        "chart": chart, "tf": tf, "target": 0.0, "value": float(spike.get("price") or 0.0),
+                        "condition": cond, "side": side, "note": al.get("note", ""),
+                        "active": al["active"], "triggered_count": al["triggered_count"],
+                        "triggered_at": int(now), "title": title, "body": body,
+                    }
+                    triggered_events.append(ev)
+                    if subs:
+                        for sub in subs:
+                            push_jobs.append((cid, sub, {"title": title, "body": body, "tag": f"pi-sf-{sym}-{tf}-{spike['time']}", "alertId": aid, "url": "/"}))
                     continue
 
                 val: float | None = None
