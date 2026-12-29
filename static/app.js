@@ -415,6 +415,7 @@
     },
     rightPriceScale: {
       borderColor: "#222e44",
+      minimumWidth: 72,
       scaleMargins: { top: 0.08, bottom: 0.22 },
     },
     timeScale: {
@@ -486,7 +487,7 @@
         vertLine: { color: "rgba(148, 163, 184, 0.35)", width: 1, style: 2 },
         horzLine: { color: "rgba(148, 163, 184, 0.35)", width: 1, style: 2 },
       },
-      rightPriceScale: { borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
+      rightPriceScale: { borderColor: "#222e44", minimumWidth: 72, scaleMargins: { top: 0.14, bottom: 0.14 } },
       timeScale: { borderColor: "#222e44", timeVisible: true, secondsVisible: false, rightOffset: 16 },
     });
   }
@@ -508,7 +509,22 @@
   // 2. 🏛 Сделки юрлиц / Китов (Smart Flow)
   const smartflowWrap = $("smartflow-wrap");
   const smartflowChart = createIndicatorSubChart($("smartflow-chart"));
-  const smartflowSeries = smartflowChart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: true });
+  const smartflowSeries = smartflowChart.addHistogramSeries({
+    priceLineVisible: false,
+    lastValueVisible: true,
+    priceFormat: {
+      type: "custom",
+      formatter: (v) => {
+        const n = Number(v) || 0;
+        const a = Math.abs(n);
+        const s = n < 0 ? "-" : "";
+        if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(1)}B`;
+        if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(0)}M`;
+        if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(0)}K`;
+        return "$0";
+      },
+    },
+  });
 
   // 3. ADX (14) + DI+ / DI-
   const adxWrap = $("adx-wrap");
@@ -665,6 +681,122 @@
       scheduleOverlayDraw();
     });
   });
+
+  // ------------------------------------------------------------------
+  // Bidirectional Synced Crosshair Dashed Line Across Main Chart & ALL Indicators
+  // ------------------------------------------------------------------
+  const ALL_CROSSHAIR_CHARTS = [
+    { id: "btc", chart, wrap: chartWrap, cardId: null, series: candleSeries, sameRange: true },
+    { id: "rinsignal", chart: rinsigChart, wrap: rinsigWrap, cardId: "rinsig-card", series: rinsigSeries, sameRange: true },
+    { id: "smartflow", chart: smartflowChart, wrap: smartflowWrap, cardId: "smartflow-card", series: smartflowSeries, sameRange: true },
+    { id: "adx", chart: adxChart, wrap: adxWrap, cardId: "adx-card", series: adxSeries, sameRange: true },
+    { id: "rs", chart: rsChart, wrap: rsWrap, cardId: null, series: rsStockSeries, sameRange: false },
+    { id: "vix", chart: vixChart, wrap: vixWrap, cardId: "vix-card", series: vixPriceSeries, sameRange: false },
+    { id: "vol", chart: volChart, wrap: volWrap, cardId: "inst-card", series: volPriceSeries, sameRange: false },
+  ];
+
+  for (const entry of ALL_CROSSHAIR_CHARTS) {
+    if (entry.wrap) {
+      const vl = document.createElement("div");
+      vl.className = "sync-vline";
+      entry.wrap.appendChild(vl);
+      entry.vline = vl;
+    }
+  }
+
+  let syncingCrosshair = false;
+
+  function clearAllSyncedCrosshairs(exceptChart = null) {
+    if (syncingCrosshair) return;
+    syncingCrosshair = true;
+    try {
+      for (const entry of ALL_CROSSHAIR_CHARTS) {
+        if (entry.chart !== exceptChart) {
+          try { entry.chart.clearCrosshairPosition(); } catch (_) {}
+        }
+        if (entry.vline) entry.vline.style.display = "none";
+      }
+    } finally {
+      syncingCrosshair = false;
+    }
+  }
+
+  function syncCrosshairFromSource(sourceEntry, timeSec, logicalIdx, fallbackX) {
+    if (syncingCrosshair) return;
+    syncingCrosshair = true;
+    try {
+      for (const entry of ALL_CROSSHAIR_CHARTS) {
+        if (entry.chart === sourceEntry.chart) {
+          if (entry.vline) entry.vline.style.display = "none";
+          continue;
+        }
+        if (entry.cardId) {
+          const card = $(entry.cardId);
+          if (card && card.classList.contains("ind-pane-hidden")) {
+            if (entry.vline) entry.vline.style.display = "none";
+            continue;
+          }
+        }
+        const rightW = (() => {
+          try { return entry.chart.priceScale("right").width() || 52; } catch (_) { return 52; }
+        })();
+        const plotW = Math.max(20, (entry.wrap?.clientWidth || 0) - rightW);
+        let xCoord = null;
+        let placedNative = false;
+
+        if (timeSec !== null && timeSec !== undefined) {
+          try {
+            const tx = entry.chart.timeScale().timeToCoordinate(timeSec);
+            if (tx !== null && Number.isFinite(tx)) {
+              xCoord = tx;
+              entry.chart.setCrosshairPosition(NaN, timeSec, entry.series);
+              placedNative = true;
+            }
+          } catch (_) {}
+        }
+        if (xCoord === null && sourceEntry.sameRange && entry.sameRange) {
+          if (logicalIdx !== null && Number.isFinite(logicalIdx)) {
+            try {
+              const lx = entry.chart.timeScale().logicalToCoordinate(logicalIdx);
+              if (lx !== null && Number.isFinite(lx)) xCoord = lx;
+            } catch (_) {}
+          }
+          if (xCoord === null && fallbackX !== null && Number.isFinite(fallbackX)) {
+            xCoord = fallbackX;
+          }
+        }
+        if (!placedNative) {
+          try { entry.chart.clearCrosshairPosition(); } catch (_) {}
+        }
+        if (entry.vline) {
+          if (xCoord !== null && Number.isFinite(xCoord) && xCoord >= 0 && xCoord <= plotW) {
+            entry.vline.style.transform = `translateX(${Math.round(xCoord)}px)`;
+            entry.vline.style.display = "block";
+          } else {
+            entry.vline.style.display = "none";
+          }
+        }
+      }
+    } finally {
+      syncingCrosshair = false;
+    }
+  }
+
+  for (const entry of ALL_CROSSHAIR_CHARTS) {
+    entry.chart.subscribeCrosshairMove((param) => {
+      if (syncingCrosshair) return;
+      if (!param || !param.point || param.point.x < 0 || param.point.y < 0) {
+        clearAllSyncedCrosshairs(entry.chart);
+        return;
+      }
+      const t = param.time !== undefined && param.time !== null ? Number(param.time) : null;
+      const logicalIdx = param.logical !== undefined && param.logical !== null ? Number(param.logical) : null;
+      syncCrosshairFromSource(entry, Number.isFinite(t) ? t : null, Number.isFinite(logicalIdx) ? logicalIdx : null, param.point.x);
+    });
+    if (entry.wrap) {
+      entry.wrap.addEventListener("mouseleave", () => clearAllSyncedCrosshairs(null));
+    }
+  }
 
   function computeOscillatorsClient(candles) {
     const n = candles.length;

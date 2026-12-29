@@ -6022,6 +6022,30 @@ html.theme-light .rtv-search-box:focus-within {
   pointer-events: none;
 }
 
+/* v98: Bidirectional Synced Crosshair Dashed Vertical Line across Main Chart & All Indicators */
+.chart-wrap,
+.ind-sub-wrap,
+.oi-wrap,
+.vix-wrap,
+.funding-wrap {
+  position: relative;
+}
+.sync-vline {
+  position: absolute;
+  top: 0;
+  bottom: 24px;
+  left: 0;
+  width: 0;
+  border-left: 1px dashed rgba(148, 163, 184, 0.78);
+  pointer-events: none;
+  z-index: 12;
+  display: none;
+  will-change: transform;
+}
+html.theme-light .sync-vline {
+  border-left-color: rgba(71, 85, 105, 0.68);
+}
+
 /* v98: Ultra-Compact Minimalist Indicator Headers (26px, 4 Compact Buttons Only) */
 .subcharts-stack .subchart-card .subchart-header {
   padding: 4px 8px !important;
