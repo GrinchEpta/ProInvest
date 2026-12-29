@@ -5646,11 +5646,23 @@ html.theme-light .et-badge.earn { color: #0369a1; }
   }
 }
 
-/* Floating Chart Pills (ProAI Status + Next Event Countdown) & Inline ProAI Config */
-.chart-float-pill {
+/* Floating Chart Pills (v98 Top-Left Magnets + TrendRibbon Regime & Top-Right Next Event) */
+.chart-top-left-pills {
   position: absolute;
   top: 10px;
+  left: 10px;
   z-index: 24;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  max-width: calc(56% - 16px);
+  pointer-events: none;
+}
+.chart-top-left-pills > * {
+  pointer-events: auto;
+}
+.chart-float-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -5660,18 +5672,18 @@ html.theme-light .et-badge.earn { color: #0369a1; }
   font-weight: 700;
   letter-spacing: 0.01em;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(12, 17, 27, 0.84);
+  background: rgba(12, 17, 27, 0.86);
   color: #e2e8f0;
   backdrop-filter: blur(6px);
   cursor: pointer;
   transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
-  max-width: calc(50% - 24px);
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 html.theme-light .chart-float-pill {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   color: #0f172a;
   border-color: rgba(15, 23, 42, 0.16);
 }
@@ -5680,17 +5692,75 @@ html.theme-light .chart-float-pill {
   transform: translateY(-1px);
 }
 .chart-float-pill.hidden { display: none; }
-.chart-float-pill.ai { left: 10px; }
-.chart-float-pill.ai.bull { border-color: rgba(16, 185, 129, 0.55); color: #34d399; }
-.chart-float-pill.ai.bear { border-color: rgba(239, 68, 68, 0.55); color: #f87171; }
-html.theme-light .chart-float-pill.ai.bull { color: #047857; }
-html.theme-light .chart-float-pill.ai.bear { color: #b91c1c; }
+.chart-float-pill.magnets {
+  cursor: default;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+html.theme-light .chart-float-pill.magnets { color: #334155; }
+.chart-float-pill.regime.strong-bull { border-color: rgba(37, 99, 235, 0.72); color: #60a5fa; background: rgba(29, 78, 216, 0.24); }
+.chart-float-pill.regime.weak-bull { border-color: rgba(56, 189, 248, 0.65); color: #7dd3fc; background: rgba(14, 165, 233, 0.18); }
+.chart-float-pill.regime.flat { border-color: rgba(148, 163, 184, 0.42); color: #cbd5e1; }
+.chart-float-pill.regime.weak-bear { border-color: rgba(244, 114, 182, 0.65); color: #f9a8d4; background: rgba(236, 72, 153, 0.18); }
+.chart-float-pill.regime.strong-bear { border-color: rgba(220, 38, 38, 0.75); color: #fca5a5; background: rgba(220, 38, 38, 0.24); }
+html.theme-light .chart-float-pill.regime.strong-bull { color: #1d4ed8; background: rgba(37, 99, 235, 0.14); }
+html.theme-light .chart-float-pill.regime.weak-bull { color: #0369a1; background: rgba(56, 189, 248, 0.16); }
+html.theme-light .chart-float-pill.regime.flat { color: #475569; }
+html.theme-light .chart-float-pill.regime.weak-bear { color: #be185d; background: rgba(244, 114, 182, 0.16); }
+html.theme-light .chart-float-pill.regime.strong-bear { color: #b91c1c; background: rgba(220, 38, 38, 0.14); }
 .chart-float-pill.next-ev {
+  position: absolute;
+  top: 10px;
   right: 72px;
+  z-index: 24;
+  max-width: calc(44% - 20px);
   border-color: rgba(56, 189, 248, 0.45);
   color: #7dd3fc;
 }
 html.theme-light .chart-float-pill.next-ev { color: #0369a1; }
+
+/* Drawing Style Popover Extensions (v98) */
+.color-pop-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.color-style-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+.draw-style-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
+  gap: 4px;
+}
+.draw-style-pills button {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 0;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.draw-style-pills button.active {
+  background: var(--mono-active-bg);
+  color: var(--mono-active-ink);
+  border-color: var(--mono-active-bg);
+}
+#draw-alpha-range {
+  width: 100%;
+  accent-color: var(--accent);
+}
 
 .ind-row-wrap {
   display: flex;
