@@ -6038,7 +6038,7 @@ html.theme-light .rtv-search-box:focus-within {
   width: 0;
   border-left: 1px dashed rgba(148, 163, 184, 0.78);
   pointer-events: none;
-  z-index: 12;
+  z-index: 18;
   display: none;
   will-change: transform;
 }

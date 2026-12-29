@@ -540,8 +540,8 @@
     layout: { background: { type: "solid", color: "#0c111b" }, textColor: "#94a3b8", fontFamily: "ui-monospace, Consolas, monospace", fontSize: 10.5 },
     grid: { vertLines: { visible: false }, horzLines: { color: "rgba(34, 46, 68, 0.28)" } },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-    rightPriceScale: { visible: true, borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
-    timeScale: { borderColor: "#222e44", timeVisible: true, secondsVisible: false, rightOffset: 4 },
+    rightPriceScale: { visible: true, minimumWidth: 72, borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
+    timeScale: { borderColor: "#222e44", timeVisible: true, secondsVisible: false, rightOffset: 16 },
   });
   const rsBenchSeries = rsChart.addLineSeries({
     color: "#38bdf8",
@@ -563,9 +563,9 @@
     layout: { background: { type: "solid", color: "#0c111b" }, textColor: "#94a3b8", fontFamily: "ui-monospace, Consolas, monospace", fontSize: 10.5 },
     grid: { vertLines: { visible: false }, horzLines: { color: "rgba(34, 46, 68, 0.28)" } },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-    leftPriceScale: { visible: true, borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
-    rightPriceScale: { visible: true, borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
-    timeScale: { borderColor: "#222e44", timeVisible: true, secondsVisible: false, rightOffset: 4 },
+    leftPriceScale: { visible: false, borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
+    rightPriceScale: { visible: true, minimumWidth: 72, borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
+    timeScale: { borderColor: "#222e44", timeVisible: true, secondsVisible: false, rightOffset: 16 },
   });
   const vixAreaSeries = vixChart.addAreaSeries({
     priceScaleId: "right",
@@ -576,10 +576,11 @@
     priceLineVisible: false,
   });
   const vixPriceSeries = vixChart.addLineSeries({
-    priceScaleId: "left",
+    priceScaleId: "",
     color: "#e2e8f0",
     lineWidth: 1.6,
     priceLineVisible: false,
+    lastValueVisible: false,
   });
   const fgSeries = vixChart.addAreaSeries({
     priceScaleId: "right",
@@ -599,9 +600,9 @@
     layout: { background: { type: "solid", color: "#0c111b" }, textColor: "#94a3b8", fontFamily: "ui-monospace, Consolas, monospace", fontSize: 10.5 },
     grid: { vertLines: { visible: false }, horzLines: { color: "rgba(34, 46, 68, 0.28)" } },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-    leftPriceScale: { visible: true, borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
-    rightPriceScale: { visible: true, borderColor: "#222e44", scaleMargins: { top: 0.25, bottom: 0.05 } },
-    timeScale: { borderColor: "#222e44", timeVisible: true, secondsVisible: false, rightOffset: 4 },
+    leftPriceScale: { visible: false, borderColor: "#222e44", scaleMargins: { top: 0.14, bottom: 0.14 } },
+    rightPriceScale: { visible: true, minimumWidth: 72, borderColor: "#222e44", scaleMargins: { top: 0.25, bottom: 0.05 } },
+    timeScale: { borderColor: "#222e44", timeVisible: true, secondsVisible: false, rightOffset: 16 },
   });
   const volFlowHistSeries = volChart.addHistogramSeries({
     priceScaleId: "right",
@@ -609,10 +610,11 @@
     priceLineVisible: false,
   });
   const volPriceSeries = volChart.addLineSeries({
-    priceScaleId: "left",
+    priceScaleId: "",
     color: "#e2e8f0",
     lineWidth: 1.7,
     priceLineVisible: false,
+    lastValueVisible: false,
   });
 
   // ------------------------------------------------------------------
@@ -659,6 +661,110 @@
   }
 
   const ALL_SYNC_CHARTS = [chart, rinsigChart, smartflowChart, adxChart];
+  let rsTimesArr = [];
+  let vixTimesArr = [];
+  let volTimesArr = [];
+  let activePanChart = null;
+  let activePanTs = 0;
+
+  function registerPanSource(wrapEl, chartObj) {
+    if (!wrapEl || !chartObj) return;
+    const mark = () => { activePanChart = chartObj; activePanTs = performance.now(); };
+    wrapEl.addEventListener("pointerdown", mark, { passive: true, capture: true });
+    wrapEl.addEventListener("wheel", mark, { passive: true, capture: true });
+    wrapEl.addEventListener("touchstart", mark, { passive: true, capture: true });
+  }
+  registerPanSource(chartWrap, chart);
+  registerPanSource(rinsigWrap, rinsigChart);
+  registerPanSource(smartflowWrap, smartflowChart);
+  registerPanSource(adxWrap, adxChart);
+  registerPanSource(rsWrap, rsChart);
+  registerPanSource(vixWrap, vixChart);
+  registerPanSource(volWrap, volChart);
+
+  function isUserDrivingChart(chartObj) {
+    return activePanChart === chartObj && (performance.now() - activePanTs) <= 1800;
+  }
+
+  function estimateAvgStep(timesArr, fallback = 86400) {
+    if (!timesArr || timesArr.length < 2) return fallback;
+    const n = timesArr.length;
+    const span = timesArr[n - 1] - timesArr[0];
+    return Math.max(60, span / Math.max(1, n - 1));
+  }
+
+  function logicalIdxToTime(timesArr, fallbackStep, idx) {
+    const n = timesArr ? timesArr.length : 0;
+    if (!n) return null;
+    if (idx <= 0) return timesArr[0] + idx * fallbackStep;
+    if (idx >= n - 1) return timesArr[n - 1] + (idx - (n - 1)) * fallbackStep;
+    const i0 = Math.floor(idx);
+    const frac = idx - i0;
+    return timesArr[i0] + frac * (timesArr[i0 + 1] - timesArr[i0]);
+  }
+
+  function timeToLogicalIdx(timesArr, fallbackStep, t) {
+    const n = timesArr ? timesArr.length : 0;
+    if (!n) return null;
+    if (t <= timesArr[0]) return (t - timesArr[0]) / fallbackStep;
+    if (t >= timesArr[n - 1]) return (n - 1) + (t - timesArr[n - 1]) / fallbackStep;
+    let lo = 0, hi = n - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (timesArr[mid] <= t) lo = mid; else hi = mid;
+    }
+    const span = timesArr[hi] - timesArr[lo] || fallbackStep;
+    return lo + (t - timesArr[lo]) / span;
+  }
+
+  function findClosestTime(timesArr, targetT, maxDiffSec = 172800) {
+    const n = timesArr ? timesArr.length : 0;
+    if (!n || !Number.isFinite(targetT)) return null;
+    if (targetT <= timesArr[0]) return (timesArr[0] - targetT) <= maxDiffSec ? timesArr[0] : null;
+    if (targetT >= timesArr[n - 1]) return (targetT - timesArr[n - 1]) <= maxDiffSec ? timesArr[n - 1] : null;
+    let lo = 0, hi = n - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (timesArr[mid] <= targetT) lo = mid; else hi = mid;
+    }
+    const best = Math.abs(timesArr[lo] - targetT) <= Math.abs(timesArr[hi] - targetT) ? timesArr[lo] : timesArr[hi];
+    return Math.abs(best - targetT) <= maxDiffSec ? best : null;
+  }
+
+  function getMainTimelineTimes() {
+    const out = state.candles.map((c) => c.time);
+    if (Array.isArray(state.futureTimes) && state.futureTimes.length) {
+      for (const ft of state.futureTimes) out.push(ft);
+    }
+    return out;
+  }
+
+  function syncExtraChartToTimeWindow(extraChart, extraTimes, tFrom, tTo) {
+    if (!extraChart || !extraTimes || extraTimes.length < 4) return;
+    if (!Number.isFinite(tFrom) || !Number.isFinite(tTo) || tTo <= tFrom) return;
+    const step = estimateAvgStep(extraTimes, 86400);
+    const firstT = extraTimes[0], lastT = extraTimes[extraTimes.length - 1];
+    const overlapFrom = Math.max(firstT, tFrom);
+    const overlapTo = Math.min(lastT, tTo);
+    if ((overlapTo - overlapFrom) < step * 2.5) return;
+    const eFrom = timeToLogicalIdx(extraTimes, step, tFrom);
+    const eTo = timeToLogicalIdx(extraTimes, step, tTo);
+    if (eFrom !== null && eTo !== null && Number.isFinite(eFrom) && Number.isFinite(eTo) && (eTo - eFrom) >= 3) {
+      try { extraChart.timeScale().setVisibleLogicalRange({ from: eFrom, to: eTo }); } catch (_) {}
+    }
+  }
+
+  function syncAllExtraChartsFromMain(mainRange, exceptChart = null) {
+    const mainTimes = getMainTimelineTimes();
+    if (!mainRange || mainTimes.length < 4) return;
+    const mainStep = TF_SEC_MAP[state.loadedTf || state.tf] || estimateAvgStep(mainTimes, 86400);
+    const tFrom = logicalIdxToTime(mainTimes, mainStep, mainRange.from);
+    const tTo = logicalIdxToTime(mainTimes, mainStep, mainRange.to);
+    if (tFrom === null || tTo === null || tTo <= tFrom) return;
+    if (exceptChart !== rsChart) syncExtraChartToTimeWindow(rsChart, rsTimesArr, tFrom, tTo);
+    if (exceptChart !== vixChart) syncExtraChartToTimeWindow(vixChart, vixTimesArr, tFrom, tTo);
+    if (exceptChart !== volChart) syncExtraChartToTimeWindow(volChart, volTimesArr, tFrom, tTo);
+  }
 
   function syncAllSubRanges(range, exceptChart = null) {
     if (!range) return;
@@ -669,6 +775,7 @@
           try { c.timeScale().setVisibleLogicalRange(range); } catch (_) {}
         }
       }
+      syncAllExtraChartsFromMain(range, exceptChart);
     } finally {
       syncingRange = false;
     }
@@ -682,17 +789,43 @@
     });
   });
 
+  // Reverse Time-Range Sync: scrolling/zooming RS, VIX, or Vol syncs Main Chart & ALL indicators back!
+  [
+    { chart: rsChart, getTimes: () => rsTimesArr },
+    { chart: vixChart, getTimes: () => vixTimesArr },
+    { chart: volChart, getTimes: () => volTimesArr },
+  ].forEach(({ chart: exChart, getTimes }) => {
+    exChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (syncingRange || suppressRangeSync || !range) return;
+      if (!isUserDrivingChart(exChart)) return;
+      const exTimes = getTimes();
+      const mainTimes = getMainTimelineTimes();
+      if (exTimes.length < 4 || mainTimes.length < 4) return;
+      const exStep = estimateAvgStep(exTimes, 86400);
+      const tFrom = logicalIdxToTime(exTimes, exStep, range.from);
+      const tTo = logicalIdxToTime(exTimes, exStep, range.to);
+      if (tFrom === null || tTo === null || tTo <= tFrom) return;
+      const mainStep = TF_SEC_MAP[state.loadedTf || state.tf] || 86400;
+      const mFrom = timeToLogicalIdx(mainTimes, mainStep, tFrom);
+      const mTo = timeToLogicalIdx(mainTimes, mainStep, tTo);
+      if (mFrom !== null && mTo !== null && (mTo - mFrom) >= 4) {
+        syncAllSubRanges({ from: mFrom, to: mTo }, exChart);
+        scheduleOverlayDraw();
+      }
+    });
+  });
+
   // ------------------------------------------------------------------
-  // Bidirectional Synced Crosshair Dashed Line Across Main Chart & ALL Indicators
+  // Bidirectional Synced Crosshair Dashed Line Across Main Chart & ALL 6 Subcharts
   // ------------------------------------------------------------------
   const ALL_CROSSHAIR_CHARTS = [
-    { id: "btc", chart, wrap: chartWrap, cardId: null, series: candleSeries, sameRange: true },
-    { id: "rinsignal", chart: rinsigChart, wrap: rinsigWrap, cardId: "rinsig-card", series: rinsigSeries, sameRange: true },
-    { id: "smartflow", chart: smartflowChart, wrap: smartflowWrap, cardId: "smartflow-card", series: smartflowSeries, sameRange: true },
-    { id: "adx", chart: adxChart, wrap: adxWrap, cardId: "adx-card", series: adxSeries, sameRange: true },
-    { id: "rs", chart: rsChart, wrap: rsWrap, cardId: null, series: rsStockSeries, sameRange: false },
-    { id: "vix", chart: vixChart, wrap: vixWrap, cardId: "vix-card", series: vixPriceSeries, sameRange: false },
-    { id: "vol", chart: volChart, wrap: volWrap, cardId: "inst-card", series: volPriceSeries, sameRange: false },
+    { id: "btc", chart, wrap: chartWrap, cardId: null, getSeries: () => candleSeries, getTimes: getMainTimelineTimes, sameRange: true },
+    { id: "rinsignal", chart: rinsigChart, wrap: rinsigWrap, cardId: "rinsig-card", getSeries: () => rinsigSeries, getTimes: getMainTimelineTimes, sameRange: true },
+    { id: "smartflow", chart: smartflowChart, wrap: smartflowWrap, cardId: "smartflow-card", getSeries: () => smartflowSeries, getTimes: getMainTimelineTimes, sameRange: true },
+    { id: "adx", chart: adxChart, wrap: adxWrap, cardId: "adx-card", getSeries: () => adxSeries, getTimes: getMainTimelineTimes, sameRange: true },
+    { id: "rs", chart: rsChart, wrap: rsWrap, cardId: null, getSeries: () => rsStockSeries, getTimes: () => rsTimesArr, sameRange: false },
+    { id: "vix", chart: vixChart, wrap: vixWrap, cardId: "vix-card", getSeries: () => (state.vixMode === "fg" ? fgSeries : vixAreaSeries), getTimes: () => vixTimesArr, sameRange: false },
+    { id: "vol", chart: volChart, wrap: volWrap, cardId: "inst-card", getSeries: () => volFlowHistSeries, getTimes: () => volTimesArr, sameRange: false },
   ];
 
   for (const entry of ALL_CROSSHAIR_CHARTS) {
@@ -725,6 +858,13 @@
     if (syncingCrosshair) return;
     syncingCrosshair = true;
     try {
+      let resolvedT = timeSec;
+      if (resolvedT === null && logicalIdx !== null && Number.isFinite(logicalIdx)) {
+        const srcTimes = sourceEntry.getTimes();
+        const srcStep = sourceEntry.sameRange ? (TF_SEC_MAP[state.loadedTf || state.tf] || 86400) : estimateAvgStep(srcTimes, 86400);
+        resolvedT = logicalIdxToTime(srcTimes, srcStep, logicalIdx);
+      }
+
       for (const entry of ALL_CROSSHAIR_CHARTS) {
         if (entry.chart === sourceEntry.chart) {
           if (entry.vline) entry.vline.style.display = "none";
@@ -737,19 +877,33 @@
             continue;
           }
         }
-        const rightW = (() => {
-          try { return entry.chart.priceScale("right").width() || 52; } catch (_) { return 52; }
+        const leftW = (() => {
+          try { return entry.chart.priceScale("left")?.width?.() || 0; } catch (_) { return 0; }
         })();
-        const plotW = Math.max(20, (entry.wrap?.clientWidth || 0) - rightW);
+        const rightW = (() => {
+          try { return entry.chart.priceScale("right")?.width?.() || 72; } catch (_) { return 72; }
+        })();
+        const plotW = Math.max(20, (entry.wrap?.clientWidth || 0) - leftW - rightW);
+        const series = entry.getSeries();
         let xCoord = null;
         let placedNative = false;
 
-        if (timeSec !== null && timeSec !== undefined) {
+        if (resolvedT !== null && Number.isFinite(resolvedT)) {
           try {
-            const tx = entry.chart.timeScale().timeToCoordinate(timeSec);
+            let tx = entry.chart.timeScale().timeToCoordinate(resolvedT);
+            let useT = resolvedT;
+            if (tx === null || !Number.isFinite(tx)) {
+              const tArr = entry.getTimes();
+              const maxSnap = entry.sameRange ? Math.max(86400, (TF_SEC_MAP[state.loadedTf || state.tf] || 86400) * 2) : 259200;
+              const snapped = findClosestTime(tArr, resolvedT, maxSnap);
+              if (snapped !== null) {
+                tx = entry.chart.timeScale().timeToCoordinate(snapped);
+                useT = snapped;
+              }
+            }
             if (tx !== null && Number.isFinite(tx)) {
               xCoord = tx;
-              entry.chart.setCrosshairPosition(NaN, timeSec, entry.series);
+              entry.chart.setCrosshairPosition(NaN, useT, series);
               placedNative = true;
             }
           } catch (_) {}
@@ -770,7 +924,7 @@
         }
         if (entry.vline) {
           if (xCoord !== null && Number.isFinite(xCoord) && xCoord >= 0 && xCoord <= plotW) {
-            entry.vline.style.transform = `translateX(${Math.round(xCoord)}px)`;
+            entry.vline.style.transform = `translateX(${Math.round(leftW + xCoord)}px)`;
             entry.vline.style.display = "block";
           } else {
             entry.vline.style.display = "none";
@@ -953,7 +1107,7 @@
     const isMob = window.innerWidth <= 768;
     chart.applyOptions({
       layout: { fontSize: isMob ? 9.5 : 11 },
-      rightPriceScale: { borderColor: theme.border, minimumWidth: isMob ? 48 : 60, entireTextOnly: true, scaleMargins: { top: 0.08, bottom: 0.22 } },
+      rightPriceScale: { borderColor: theme.border, minimumWidth: isMob ? 52 : 72, entireTextOnly: true, scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderColor: theme.border, rightOffset: isMob ? 10 : 16 },
       ...(state.drawTool === "cursor" ? getUnlockedChartOpts(false) : {}),
     });
@@ -3159,10 +3313,13 @@
       b.classList.toggle("active", b.dataset.rsr === state.rsRange);
     });
     const pts = rs.points || [];
+    rsTimesArr = pts.map((p) => Number(p.time)).filter((t) => Number.isFinite(t));
     if (pts.length) {
       rsStockSeries.setData(pts.map((p) => ({ time: p.time, value: p.stock_pct })));
       rsBenchSeries.setData(pts.map((p) => ({ time: p.time, value: p.bench_pct })));
       rsChart.timeScale().fitContent();
+      const curMain = chart.timeScale().getVisibleLogicalRange();
+      if (curMain) syncAllExtraChartsFromMain(curMain, null);
     } else {
       rsStockSeries.setData([]);
       rsBenchSeries.setData([]);
@@ -3199,22 +3356,28 @@
     vixAreaSeries.applyOptions({ visible: !isFg });
     vixPriceSeries.applyOptions({ visible: !isFg });
     fgSeries.applyOptions({ visible: isFg });
-    vixChart.applyOptions({ leftPriceScale: { visible: !isFg } });
+    vixChart.applyOptions({ leftPriceScale: { visible: false } });
 
     if (isFg) {
       const hist = fg.history || [];
+      vixTimesArr = hist.map((p) => Number(p.time)).filter((t) => Number.isFinite(t));
       if (hist.length) {
         fgSeries.setData(hist.map((p) => ({ time: p.time, value: p.value })));
         vixChart.timeScale().fitContent();
+        const curMain = chart.timeScale().getVisibleLogicalRange();
+        if (curMain) syncAllExtraChartsFromMain(curMain, null);
       } else {
         fgSeries.setData([]);
       }
     } else {
       const pts = vixData.vix_points || [];
+      vixTimesArr = pts.map((p) => Number(p.time)).filter((t) => Number.isFinite(t));
       if (pts.length) {
         vixAreaSeries.setData(pts.map((p) => ({ time: p.time, value: p.vix })));
         vixPriceSeries.setData(pts.filter((p) => p.price > 0).map((p) => ({ time: p.time, value: p.price })));
         vixChart.timeScale().fitContent();
+        const curMain = chart.timeScale().getVisibleLogicalRange();
+        if (curMain) syncAllExtraChartsFromMain(curMain, null);
       } else {
         vixAreaSeries.setData([]);
         vixPriceSeries.setData([]);
@@ -3262,6 +3425,7 @@
     if ($("sector-val")) $("sector-val").textContent = p.sector || "—";
 
     const pts = vf.points || [];
+    volTimesArr = pts.map((pt) => Number(pt.time)).filter((t) => Number.isFinite(t));
     if (pts.length) {
       volFlowHistSeries.setData(pts.map((pt) => ({
         time: pt.time,
@@ -3270,6 +3434,8 @@
       })));
       volPriceSeries.setData(pts.map((pt) => ({ time: pt.time, value: pt.price })));
       volChart.timeScale().fitContent();
+      const curMain = chart.timeScale().getVisibleLogicalRange();
+      if (curMain) syncAllExtraChartsFromMain(curMain, null);
     } else {
       volFlowHistSeries.setData([]);
       volPriceSeries.setData([]);
